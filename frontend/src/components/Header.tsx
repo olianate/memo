@@ -7,8 +7,8 @@ import {
   CloudIcon,
   CloseIcon,
   PanelLeftIcon,
-  SearchIcon,
   RefreshIcon,
+  SearchIcon,
 } from "./Icons";
 
 export function Topbar({
@@ -129,7 +129,7 @@ export function Topbar({
           title={sync?.last_error || action}
           aria-label={action}
         >
-          <CloudIcon size={14} />
+          {state === "syncing" ? <RefreshIcon size={14} /> : <CloudIcon size={14} />}
           <span>{label}</span>
           {sync && sync.enabled && sync.pending > 0 && <em>{sync.pending} 待同步</em>}
         </button>
