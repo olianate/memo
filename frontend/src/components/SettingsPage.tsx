@@ -319,15 +319,18 @@ export function SettingsPage({
                 <span className="mini-badge">已连接</span>
               </div>
               <Toggle
-                label="启用 Notion 同步"
+                label="Notion 同步"
                 checked={settings.sync_enabled}
-                onChange={(value) => void controller.perform(() => backend.setSyncEnabled(value), value ? "同步已开启" : "同步已关闭")}
+                onChange={(value) =>
+                  void controller.perform(async () => {
+                    await backend.setSyncEnabled(value);
+                    // Enabling is a fresh start; a pause left over from the
+                    // topbar must not keep the switch on but idle.
+                    if (value) await backend.setSyncPaused(false);
+                  }, value ? "同步已开启" : "同步已关闭")
+                }
               />
-              <Toggle
-                label="暂停同步"
-                checked={settings.sync_paused}
-                onChange={(value) => void controller.perform(() => backend.setSyncPaused(value), value ? "同步已暂停" : "同步已恢复")}
-              />
+              {settings.sync_paused && <p className="muted">同步已暂停，可在顶部同步状态处恢复。</p>}
               <div className="button-row">
                 <button type="button" className="secondary-button" disabled={busy} onClick={() => void controller.perform(() => backend.syncNow(), "同步完成")}>
                   立即同步

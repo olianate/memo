@@ -29,9 +29,17 @@ func (s *Service) PushOnce(ctx context.Context) (int, error) {
 	}
 	flushErr := s.flushPurgedPages(ctx, g)
 	if len(items) == 0 {
-		if flushErr != nil {
-			s.recordError(flushErr)
-			return 0, flushErr
+		lastErr := flushErr
+		if err := s.pruneTagOptions(ctx, g, ds); err != nil {
+			if lastErr == nil {
+				lastErr = err
+			} else {
+				_ = s.store.Log(ctx, "warn", "push", "remove tag options: "+err.Error())
+			}
+		}
+		if lastErr != nil {
+			s.recordError(lastErr)
+			return 0, lastErr
 		}
 		return 0, nil
 	}
@@ -60,6 +68,13 @@ func (s *Service) PushOnce(ctx context.Context) (int, error) {
 		}
 		pushed++
 	}
+	if err := s.pruneTagOptions(ctx, g, ds); err != nil {
+		if lastErr == nil {
+			lastErr = err
+		} else {
+			_ = s.store.Log(ctx, "warn", "push", "remove tag options: "+err.Error())
+		}
+	}
 	if lastErr != nil {
 		s.recordError(lastErr)
 		return pushed, lastErr
@@ -68,26 +83,20 @@ func (s *Service) PushOnce(ctx context.Context) (int, error) {
 	return pushed, nil
 }
 
-// flushPurgedPages writes tombstones for memos that were permanently deleted
-// from local trash. Failures are retried on later pushes.
+// flushPurgedPages deletes pages whose local memo was permanently removed
+// from trash. Notion moves the page to its own trash. Failures are retried on
+// later pushes.
 func (s *Service) flushPurgedPages(ctx context.Context, g notion.Gateway) error {
 	ids, err := s.store.PurgedPageIDs(ctx)
 	if err != nil || len(ids) == 0 {
 		return err
 	}
-	device := s.device(ctx)
-	titleProp := s.cfg.GetDefault(ctx, config.KeyNotionTitleProp, notion.TitlePropertyName)
-	now := s.clock()
 	var firstErr error
 	for _, pageID := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		memo := domain.Memo{
-			ID: pageID, NotionPageID: pageID,
-			CreatedAt: now, UpdatedAt: now, Revision: 1, DeletedAt: &now,
-		}
-		err := g.UpdatePage(ctx, pageID, notion.PropertiesForMemo(memo, device, titleProp))
+		err := g.DeleteBlock(ctx, pageID)
 		if err != nil {
 			if isAPIError(err, func(e *notion.APIError) bool { return e.Status == 404 }) {
 				_ = s.store.ClearPurgedPage(ctx, pageID)
@@ -99,7 +108,7 @@ func (s *Service) flushPurgedPages(ctx context.Context, g notion.Gateway) error 
 			continue
 		}
 		_ = s.store.ClearPurgedPage(ctx, pageID)
-		_ = s.store.Log(ctx, "info", "purge", "tombstone written for purged page "+pageID)
+		_ = s.store.Log(ctx, "info", "purge", "deleted purged page from Notion: "+pageID)
 	}
 	return firstErr
 }
@@ -107,9 +116,12 @@ func (s *Service) flushPurgedPages(ctx context.Context, g notion.Gateway) error 
 func (s *Service) pushOne(ctx context.Context, g notion.Gateway, ds string, memo *domain.Memo, item domain.OutboxItem) error {
 	device := s.device(ctx)
 	titleProp := s.cfg.GetDefault(ctx, config.KeyNotionTitleProp, notion.TitlePropertyName)
-	props := notion.PropertiesForMemo(*memo, device, titleProp)
 
 	if item.Op == domain.OutboxDelete || memo.DeletedAt != nil {
+		props, err := s.propertiesForMemo(ctx, g, ds, *memo, device, titleProp)
+		if err != nil {
+			return err
+		}
 		if memo.NotionPageID == "" {
 			return s.store.ClearOutbox(ctx, memo.ID)
 		}
@@ -135,7 +147,8 @@ func (s *Service) pushOne(ctx context.Context, g notion.Gateway, ds string, memo
 	if presence.Evicted(*memo) {
 		return errors.New("memo body is evicted; hydrate before editing")
 	}
-	if err := s.ensureTagOptions(ctx, g, ds, memo.Tags); err != nil {
+	props, err := s.propertiesForMemo(ctx, g, ds, *memo, device, titleProp)
+	if err != nil {
 		return err
 	}
 	blocks := markdown.Parse(memo.Body)
@@ -233,33 +246,123 @@ func (s *Service) failPush(ctx context.Context, item domain.OutboxItem, err erro
 	_ = s.store.Log(ctx, "error", "push", "memo "+item.MemoID+": "+message)
 }
 
-// ensureTagOptions creates missing multi-select options before a page write.
-// Notion does not guarantee that a value creates its option implicitly.
-func (s *Service) ensureTagOptions(ctx context.Context, g notion.Gateway, ds string, tags []domain.Tag) error {
+// propertiesForMemo projects a memo into Notion page properties, limiting its
+// tags to those the data source can represent.
+func (s *Service) propertiesForMemo(ctx context.Context, g notion.Gateway, ds string, memo domain.Memo, device, titleProp string) (map[string]notion.PropertyValue, error) {
+	tags, err := s.projectableTags(ctx, g, ds, memo.Tags)
+	if err != nil {
+		return nil, err
+	}
+	memo.Tags = tags
+	return notion.PropertiesForMemo(memo, device, titleProp), nil
+}
+
+// projectableTags keeps a memo's tags within Notion's multi-select ceiling.
+// Notion caps a select or multi-select property at 100 options and implicitly
+// creates an option when a page write names a new one, so a memo with tags past
+// the ceiling would otherwise fail every push. Existing options win the
+// remaining slots; skipped tags stay local only.
+func (s *Service) projectableTags(ctx context.Context, g notion.Gateway, ds string, tags []domain.Tag) ([]domain.Tag, error) {
 	if len(tags) == 0 {
-		return nil
+		return nil, nil
+	}
+	source, err := g.RetrieveDataSource(ctx, ds)
+	if err != nil {
+		return nil, err
+	}
+	existing := source.Options[notion.PropTags]
+	have := make(map[string]bool, len(existing))
+	for _, option := range existing {
+		have[option.Name] = true
+	}
+	if len(existing) < notion.MaxMultiSelectOptions {
+		options := append([]notion.Option{}, existing...)
+		added := false
+		for _, tag := range tags {
+			if have[tag.Name] {
+				continue
+			}
+			if len(options) >= notion.MaxMultiSelectOptions {
+				break
+			}
+			options = append(options, notion.Option{Name: tag.Name})
+			have[tag.Name] = true
+			added = true
+		}
+		if added {
+			if err := g.UpdateDataSourceSchema(ctx, ds, map[string]notion.PropertySchema{
+				notion.PropTags: {MultiSelect: &notion.MultiSelectSchema{Options: options}},
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out := make([]domain.Tag, 0, len(tags))
+	for _, tag := range tags {
+		if have[tag.Name] {
+			out = append(out, tag)
+		}
+	}
+	if skipped := len(tags) - len(out); skipped > 0 {
+		_ = s.store.Log(ctx, "warn", "push", fmt.Sprintf(
+			"%d 个标签仅保存在本地：Notion 的 Tags 属性最多 %d 个选项",
+			skipped, notion.MaxMultiSelectOptions))
+	}
+	return out, nil
+}
+
+// pruneTagOptions removes Notion multi-select options whose local tag was
+// deleted, merged away, or renamed. It runs after the cycle's page writes so a
+// page still carrying the retired value can be rewritten first. Only names the
+// user removed locally are touched; options created by hand in Notion survive.
+func (s *Service) pruneTagOptions(ctx context.Context, g notion.Gateway, ds string) error {
+	pending, err := s.store.PendingTagOptionDeletes(ctx)
+	if err != nil || len(pending) == 0 {
+		return err
 	}
 	source, err := g.RetrieveDataSource(ctx, ds)
 	if err != nil {
 		return err
 	}
-	have := map[string]bool{}
-	for _, option := range source.Options[notion.PropTags] {
-		have[option.Name] = true
+	existing := source.Options[notion.PropTags]
+	doomed := make(map[string]bool, len(pending))
+	for _, item := range pending {
+		doomed[item.Name] = true
 	}
-	options := append([]notion.Option{}, source.Options[notion.PropTags]...)
-	for _, tag := range tags {
-		if !have[tag.Name] {
-			options = append(options, notion.Option{Name: tag.Name})
-			have[tag.Name] = true
+	kept := make([]notion.Option, 0, len(existing))
+	removed := 0
+	for _, option := range existing {
+		if doomed[option.Name] {
+			removed++
+			continue
+		}
+		kept = append(kept, option)
+	}
+	if removed > 0 {
+		if err := g.UpdateDataSourceSchema(ctx, ds, map[string]notion.PropertySchema{
+			notion.PropTags: {MultiSelect: &notion.MultiSelectSchema{Options: kept}},
+		}); err != nil {
+			return err
 		}
 	}
-	if len(options) == len(source.Options[notion.PropTags]) {
+	for _, item := range pending {
+		if err := s.store.ClearTagOptionDelete(ctx, item.Name, item.CreatedAt); err != nil {
+			return err
+		}
+	}
+	if removed == 0 {
 		return nil
 	}
-	return g.UpdateDataSourceSchema(ctx, ds, map[string]notion.PropertySchema{
-		notion.PropTags: {MultiSelect: &notion.MultiSelectSchema{Options: options}},
-	})
+	_ = s.store.Log(ctx, "info", "push", fmt.Sprintf("removed %d unused tag option(s) from Notion", removed))
+
+	// A freed slot can now hold a tag that was skipped when the property was
+	// full. Re-queue those memos so the projection catches up without an edit.
+	names := make([]string, len(kept))
+	for i, option := range kept {
+		names[i] = option.Name
+	}
+	_, err = s.store.EnqueueMemosWithTagsNotIn(ctx, names)
+	return err
 }
 
 func (s *Service) findPageByMemoID(ctx context.Context, g notion.Gateway, ds, memoID string) (string, error) {

@@ -15,7 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 // ErrLegacyProfile reports a data directory written before Markdown became the
 // canonical body (1.2 and earlier). There is no in-place migration: the bodies
@@ -74,6 +74,9 @@ func (s *Store) migrate() error {
 		if _, err := s.db.Exec(schemaV2); err != nil {
 			return fmt.Errorf("store: migrate v2: %w", err)
 		}
+		if _, err := s.db.Exec(schemaV5); err != nil {
+			return fmt.Errorf("store: migrate v5: %w", err)
+		}
 		if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 			return fmt.Errorf("store: set schema version: %w", err)
 		}
@@ -119,6 +122,11 @@ func (s *Store) migrate() error {
 			if _, err := s.db.Exec(`ALTER TABLE memos ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`); err != nil {
 				return fmt.Errorf("store: migrate v4: %w", err)
 			}
+		}
+	}
+	if version < 5 {
+		if _, err := s.db.Exec(schemaV5); err != nil {
+			return fmt.Errorf("store: migrate v5: %w", err)
 		}
 	}
 	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
@@ -253,6 +261,23 @@ CREATE TABLE IF NOT EXISTS purged_pages (
 );
 `
 
+const schemaV5 = `
+CREATE TABLE IF NOT EXISTS pending_tag_option_deletes (
+  name TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS tags_insert_cancels_tag_option_delete
+AFTER INSERT ON tags
+BEGIN
+  DELETE FROM pending_tag_option_deletes WHERE name = NEW.name;
+END;
+CREATE TRIGGER IF NOT EXISTS tags_rename_cancels_tag_option_delete
+AFTER UPDATE OF name ON tags
+BEGIN
+  DELETE FROM pending_tag_option_deletes WHERE name = NEW.name;
+END;
+`
+
 const memoColumns = `id, created_at, updated_at, revision, body_md, body_text, snippet,
   deleted_at, keep_local, pinned, local_state, notion_page_id, notion_synced_at,
   last_hydrated_at, base_revision, content_hash, sync_error, block_stats`
@@ -303,6 +328,7 @@ func (s *Store) WipeLocalData(ctx context.Context) error {
 			`DELETE FROM memo_tags`,
 			`DELETE FROM attachments`,
 			`DELETE FROM outbox`,
+			`DELETE FROM pending_tag_option_deletes`,
 			`DELETE FROM purged_pages`,
 			`DELETE FROM memos`,
 			`DELETE FROM memos_fts`,

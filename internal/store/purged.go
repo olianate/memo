@@ -6,8 +6,8 @@ import (
 )
 
 // MarkPagePurged records a Notion page whose local memo was permanently
-// deleted. The sync worker writes the tombstone to Notion later and skips the
-// page if it is ever pulled again in the meantime.
+// deleted. The sync worker moves the page to Notion's trash later and skips
+// the page if it is ever pulled again in the meantime.
 func (s *Store) MarkPagePurged(ctx context.Context, pageID string) error {
 	if pageID == "" {
 		return nil
@@ -18,7 +18,7 @@ func (s *Store) MarkPagePurged(ctx context.Context, pageID string) error {
 	return err
 }
 
-// PurgedPageIDs lists pages waiting for a Notion tombstone, oldest first.
+// PurgedPageIDs lists pages waiting for deletion in Notion, oldest first.
 func (s *Store) PurgedPageIDs(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT page_id FROM purged_pages ORDER BY purged_at, page_id`)
 	if err != nil {
@@ -36,7 +36,7 @@ func (s *Store) PurgedPageIDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// ClearPurgedPage removes a completed tombstone marker.
+// ClearPurgedPage removes a completed deletion marker.
 func (s *Store) ClearPurgedPage(ctx context.Context, pageID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM purged_pages WHERE page_id=?`, pageID)
 	return err

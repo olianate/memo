@@ -36,6 +36,31 @@ describe("SettingsPage MCP", () => {
   });
 });
 
+describe("SettingsPage sync", () => {
+  it("keeps one sync switch and resumes a pause when enabled", async () => {
+    const setSyncEnabled = vi.fn(async () => undefined);
+    const setSyncPaused = vi.fn(async () => undefined);
+    const backend = {
+      ...demoBackend,
+      settings: async () => ({
+        ...(await demoBackend.settings()),
+        notion_connected: true,
+        sync_enabled: false,
+        sync_paused: true,
+      }),
+      setSyncEnabled,
+      setSyncPaused,
+    };
+
+    render(<SettingsPage backend={backend} onSettingsChanged={() => {}} onError={() => {}} />);
+
+    expect(screen.queryByRole("switch", { name: "暂停同步" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("switch", { name: "Notion 同步" }));
+    await waitFor(() => expect(setSyncEnabled).toHaveBeenCalledWith(true));
+    expect(setSyncPaused).toHaveBeenCalledWith(false);
+  });
+});
+
 describe("SettingsPage logs", () => {
   it("clears local sync and error logs after confirmation", async () => {
     const clearLogs = vi.fn(async () => undefined);

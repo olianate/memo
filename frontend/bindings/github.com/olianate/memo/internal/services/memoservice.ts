@@ -112,8 +112,8 @@ export function OpenAttachment(id: string): $CancellablePromise<void> {
 }
 
 /**
- * Purge permanently removes one memo from the local trash. A Notion page is
- * queued for a tombstone so a later pull cannot resurrect it.
+ * Purge permanently removes one memo from the local trash. Its Notion page is
+ * queued for deletion so a later pull cannot resurrect it.
  */
 export function Purge(id: string): $CancellablePromise<void> {
     return $Call.ByID(2906333127, id);
@@ -122,7 +122,7 @@ export function Purge(id: string): $CancellablePromise<void> {
 /**
  * PurgeExpiredTrash permanently removes memos that have been in the trash for
  * at least 30 days. It runs independently of Notion sync; purged pages are
- * tombstoned and flushed by the next sync that reaches the server.
+ * deleted by the next sync that reaches the server.
  */
 export function PurgeExpiredTrash(): $CancellablePromise<number> {
     return $Call.ByID(975667718);
