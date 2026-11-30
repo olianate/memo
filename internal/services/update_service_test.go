@@ -41,36 +41,54 @@ func TestCompareVersions(t *testing.T) {
 
 func TestSelectReleaseAsset(t *testing.T) {
 	assets := []releaseAsset{
+		{Name: "memo-v1.4.2-windows-amd64-installer.exe", BrowserDownloadURL: "https://example.test/versioned.exe"},
+		{Name: "memo-v1.4.2-windows-amd64.msi", BrowserDownloadURL: "https://example.test/versioned.msi"},
+		{Name: "memo-v1.4.2-macos-universal.dmg", BrowserDownloadURL: "https://example.test/versioned.dmg"},
 		{Name: "memo-windows-amd64-installer.exe", BrowserDownloadURL: "https://example.test/memo.exe"},
 		{Name: "memo-windows-amd64.msi", BrowserDownloadURL: "https://example.test/memo.msi"},
 		{Name: "memo-macos-universal.dmg", BrowserDownloadURL: "https://example.test/memo.dmg"},
 		{Name: "SHA256SUMS.txt", BrowserDownloadURL: "https://example.test/sums"},
 	}
 
-	asset, ok := selectReleaseAsset(assets, "windows", "amd64", false)
-	if !ok || asset.Name != "memo-windows-amd64-installer.exe" {
-		t.Fatalf("windows asset = %+v, %v", asset, ok)
+	tests := []struct {
+		name      string
+		goos      string
+		goarch    string
+		preferMSI bool
+		version   string
+		want      string
+	}{
+		{"versioned Windows installer", "windows", "amd64", false, "v1.4.2", "memo-v1.4.2-windows-amd64-installer.exe"},
+		{"versioned Windows MSI", "windows", "amd64", true, "1.4.2", "memo-v1.4.2-windows-amd64.msi"},
+		{"versioned Windows arm64 fallback", "windows", "arm64", false, "1.4.2", "memo-v1.4.2-windows-amd64-installer.exe"},
+		{"versioned macOS universal", "darwin", "arm64", false, "1.4.2", "memo-v1.4.2-macos-universal.dmg"},
+		{"legacy Windows installer", "windows", "amd64", false, "1.4.1", "memo-windows-amd64-installer.exe"},
+		{"legacy Windows MSI", "windows", "amd64", true, "1.4.1", "memo-windows-amd64.msi"},
+		{"legacy macOS universal", "darwin", "arm64", false, "1.4.1", "memo-macos-universal.dmg"},
 	}
-	asset, ok = selectReleaseAsset(assets, "windows", "amd64", true)
-	if !ok || asset.Name != "memo-windows-amd64.msi" {
-		t.Fatalf("windows MSI asset = %+v, %v", asset, ok)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			asset, ok := selectReleaseAsset(assets, test.goos, test.goarch, test.preferMSI, test.version)
+			if !ok || asset.Name != test.want {
+				t.Fatalf("asset = %+v, %v; want %q", asset, ok, test.want)
+			}
+		})
 	}
-	asset, ok = selectReleaseAsset(assets, "windows", "arm64", false)
-	if !ok || asset.Name != "memo-windows-amd64-installer.exe" {
-		t.Fatalf("windows arm64 fallback = %+v, %v", asset, ok)
+
+	wrongVersion := []releaseAsset{
+		{Name: "memo-v1.4.1-windows-amd64.msi", BrowserDownloadURL: "https://example.test/wrong.msi"},
 	}
-	asset, ok = selectReleaseAsset(assets, "darwin", "arm64", false)
-	if !ok || asset.Name != "memo-macos-universal.dmg" {
-		t.Fatalf("darwin asset = %+v, %v", asset, ok)
+	if _, ok := selectReleaseAsset(wrongVersion, "windows", "amd64", true, "1.4.2"); ok {
+		t.Fatal("updater must not install an asset from another release version")
 	}
-	if _, ok := selectReleaseAsset(assets, "linux", "amd64", false); ok {
+	if _, ok := selectReleaseAsset(assets, "linux", "amd64", false, "1.4.2"); ok {
 		t.Fatal("linux should not select an automatic installer")
 	}
 }
 
 func TestChecksumFor(t *testing.T) {
-	data := []byte("aaaa  memo-windows-amd64-installer.exe\nbbbb *other.exe\n")
-	sum, ok := checksumFor(data, "memo-windows-amd64-installer.exe")
+	data := []byte("aaaa  memo-v1.4.2-windows-amd64-installer.exe\nbbbb *other.exe\n")
+	sum, ok := checksumFor(data, "memo-v1.4.2-windows-amd64-installer.exe")
 	if !ok || sum != "aaaa" {
 		t.Fatalf("checksum = %q, %v", sum, ok)
 	}
@@ -90,6 +108,8 @@ func TestUpdateServiceCheck(t *testing.T) {
 			HTMLURL:     "https://github.com/olianate/memo/releases/tag/v99.0.0",
 			PublishedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 			Assets: []releaseAsset{
+				{Name: "memo-v99.0.0-windows-amd64-installer.exe", BrowserDownloadURL: "https://example.test/versioned.exe", Size: 123},
+				{Name: "memo-v99.0.0-macos-universal.dmg", BrowserDownloadURL: "https://example.test/versioned.dmg", Size: 456},
 				{Name: "memo-windows-amd64-installer.exe", BrowserDownloadURL: "https://example.test/memo.exe", Size: 123},
 				{Name: "memo-macos-universal.dmg", BrowserDownloadURL: "https://example.test/memo.dmg", Size: 456},
 				{Name: "SHA256SUMS.txt", BrowserDownloadURL: "https://example.test/sums", Size: 10},
@@ -111,11 +131,11 @@ func TestUpdateServiceCheck(t *testing.T) {
 	}
 	switch runtime.GOOS {
 	case "windows":
-		if info.AssetName != "memo-windows-amd64-installer.exe" || info.AssetSize != 123 || !info.CanInstall {
+		if info.AssetName != "memo-v99.0.0-windows-amd64-installer.exe" || info.AssetSize != 123 || !info.CanInstall {
 			t.Fatalf("unexpected Windows asset: %+v", info)
 		}
 	case "darwin":
-		if info.AssetName != "memo-macos-universal.dmg" || info.AssetSize != 456 || !info.CanInstall {
+		if info.AssetName != "memo-v99.0.0-macos-universal.dmg" || info.AssetSize != 456 || !info.CanInstall {
 			t.Fatalf("unexpected macOS asset: %+v", info)
 		}
 	default:

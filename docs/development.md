@@ -273,12 +273,13 @@ reusable workflow.
 derives the version from the tag, requires the tag commit to be on `main`,
 checks all 15 version locations and requires `docs/releases/v<version>.md`.
 It then reuses `ci.yml` for `Tests`, builds the Windows NSIS + MSI packages and
-the macOS universal DMG with the tag version, writes `SHA256SUMS.txt` and
-publishes the GitHub Release with the stable asset names used by the README and
-the updater. There is no release-notes fallback: a missing notes file fails the
-run. Manual dispatch builds the installers without publishing, which is useful
-for testing runner changes. See [releasing.md](releasing.md) for the maintainer
-procedure.
+the macOS universal DMG with the tag version, and publishes versioned asset names
+such as `memo-v1.4.2-windows-amd64.msi`. Stable aliases remain available for older
+in-app updaters. The updater prefers an asset matching the release version and
+falls back to legacy names. Versioned and legacy checksum files are generated.
+There is no release-notes fallback: a missing notes file fails the run. Manual
+dispatch builds the installers without publishing, which is useful for testing
+runner changes. See [releasing.md](releasing.md) for the maintainer procedure.
 
 ## Verification
 

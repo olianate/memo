@@ -188,9 +188,11 @@ tag 必须打在 `main` 当前的提交上。`release.yml` 的 preflight 会检�
 
 发布成功后确认：
 
-- Release 里有 4 个资产：
-  `memo-windows-amd64.msi`、`memo-windows-amd64-installer.exe`、
-  `memo-macos-universal.dmg`、`SHA256SUMS.txt`。
+- Release 里有带版本号的主要资产，例如 `v1.4.0`：
+  `memo-v1.4.0-windows-amd64.msi`、`memo-v1.4.0-windows-amd64-installer.exe`、
+  `memo-v1.4.0-macos-universal.dmg`、`memo-v1.4.0-SHA256SUMS.txt`。
+- 同时保留 `memo-windows-amd64.msi`、`memo-windows-amd64-installer.exe`、
+  `memo-macos-universal.dmg`、`SHA256SUMS.txt` 四个兼容别名，供旧版应用自动更新。
 - Release 正文包含 `docs/releases/v1.4.0.md` 的内容。
 - `https://github.com/olianate/memo/releases/latest` 指向 `v1.4.0`。
 - 应用内“软件更新”能看到新版本。
@@ -200,6 +202,7 @@ tag 必须打在 `main` 当前的提交上。`release.yml` 的 preflight 会检�
 `release.yml` 只由 `v[0-9]*` tag 或手动触发。tag 发布时：
 
 - `VERSION` 从 tag 名去掉开头的 `v` 得到，例如 `v1.4.0` → `1.4.0`。
+- 安装包和校验清单使用 `memo-v${VERSION}-...` 文件名；旧名别名用于兼容已有更新器。
 - tag 提交必须是 `origin/main` 的祖先。
 - `go run ./tools/release check "$VERSION" -notes` 必须通过。
 - MSI 使用 preflight 输出的 `VERSION`，不再从 `ref_name` 推导，也不会在版本

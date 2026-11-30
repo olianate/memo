@@ -120,7 +120,7 @@ func (s *UpdateService) check(announce bool) (UpdateInfo, error) {
 	}
 
 	latest := normalizeVersion(release.TagName)
-	asset, hasAsset := selectReleaseAsset(release.Assets, runtime.GOOS, runtime.GOARCH, windowsInstalledByMSI())
+	asset, hasAsset := selectReleaseAsset(release.Assets, runtime.GOOS, runtime.GOARCH, windowsInstalledByMSI(), latest)
 	info := UpdateInfo{
 		CurrentVersion: Version,
 		LatestVersion:  latest,
@@ -547,29 +547,39 @@ func parseVersion(version string) ([3]int, []string) {
 	return numbers, prerelease
 }
 
-func selectReleaseAsset(assets []releaseAsset, goos, goarch string, preferMSI bool) (releaseAsset, bool) {
-	var candidates []string
+func selectReleaseAsset(assets []releaseAsset, goos, goarch string, preferMSI bool, version string) (releaseAsset, bool) {
+	var names []string
 	switch goos {
 	case "windows":
 		if preferMSI {
 			if goarch == "arm64" {
-				candidates = append(candidates, "memo-windows-arm64.msi")
+				names = append(names, "memo-windows-arm64.msi")
 			}
-			candidates = append(candidates, "memo-windows-amd64.msi")
+			names = append(names, "memo-windows-amd64.msi")
 		} else {
 			if goarch == "arm64" {
-				candidates = append(candidates, "memo-windows-arm64-installer.exe")
+				names = append(names, "memo-windows-arm64-installer.exe")
 			}
-			candidates = append(candidates, "memo-windows-amd64-installer.exe")
+			names = append(names, "memo-windows-amd64-installer.exe")
 		}
 	case "darwin":
-		candidates = append(candidates, "memo-macos-universal.dmg")
-		candidates = append(candidates, "memo-macos-"+goarch+".dmg")
+		names = append(names, "memo-macos-universal.dmg")
+		names = append(names, "memo-macos-"+goarch+".dmg")
 	default:
 		return releaseAsset{}, false
 	}
 	if preferMSI {
-		candidates = append(candidates, "memo-windows-amd64-installer.exe")
+		names = append(names, "memo-windows-amd64-installer.exe")
+	}
+
+	version = normalizeVersion(version)
+	var candidates []string
+	for _, name := range names {
+		if version != "" {
+			candidates = append(candidates, "memo-v"+version+"-"+strings.TrimPrefix(name, "memo-"))
+		}
+		// Keep supporting releases published before versioned asset names.
+		candidates = append(candidates, name)
 	}
 	for _, name := range candidates {
 		for _, asset := range assets {
