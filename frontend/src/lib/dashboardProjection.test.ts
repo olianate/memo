@@ -48,7 +48,6 @@ describe("buildDashboard", () => {
       ["工作", 2],
       ["笔记", 1],
     ]);
-    expect(result.co_occurrence).toEqual([{ a: "工作", b: "笔记", count: 1 }]);
     expect(result.attachments).toEqual({ images: 1, files: 0, bytes: 1024 });
     expect(result.health).toEqual({ local_only: 1, synced: 1, evicted: 0, pending: 2 });
   });

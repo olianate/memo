@@ -45,7 +45,6 @@ export function dashboard(overrides: Partial<Dashboard> = {}): Dashboard {
       { label: "800+", count: 0 },
     ],
     top_tags: [{ id: "t1", name: "工作", normalized: "工作", count: 2 }],
-    co_occurrence: [{ a: "工作", b: "memo", count: 1 }],
     hours: Array.from({ length: 24 }, (_, hour) => ({ hour, count: hour === 9 ? 2 : 0 })),
     todos: { total: 2, done: 1 },
     attachments: { images: 1, files: 0, bytes: 1024 },

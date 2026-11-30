@@ -4,7 +4,6 @@
 export type {
     AttachmentStats,
     Bucket,
-    CoOccurrence,
     Composition,
     Dashboard,
     Day,

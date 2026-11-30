@@ -52,7 +52,7 @@ Run before calling a build releasable. Use a disposable profile:
 - [ ] Combine a tag filter and a date range with a query.
 - [ ] `设置 → 重建搜索索引` completes and search still works.
 - [ ] Statistics: month selector, totals, daily bars, yearly heatmap,
-      composition, word buckets, top tags, co-occurrence, hours, todo
+      composition, word buckets, top tags and tag cloud, hours, todo
       completion, attachments and sync/storage health all render.
 - [ ] A month with no notes shows the zero state.
 - [ ] After a body is evicted, search still finds the memo and stats still count

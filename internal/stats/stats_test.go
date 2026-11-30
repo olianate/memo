@@ -114,9 +114,6 @@ func TestDashboardAggregates(t *testing.T) {
 	if len(d.TopTags) != 2 || d.TopTags[0].Name != "life" || d.TopTags[0].Count != 2 {
 		t.Fatalf("top tags = %+v", d.TopTags)
 	}
-	if len(d.CoOccurrence) != 1 || d.CoOccurrence[0].A != "life" || d.CoOccurrence[0].B != "work" {
-		t.Fatalf("co-occurrence = %+v", d.CoOccurrence)
-	}
 	if d.Health.Evicted != 1 || d.Health.Synced != 0 || d.Health.LocalOnly != 3 {
 		t.Fatalf("health = %+v", d.Health)
 	}
@@ -139,8 +136,8 @@ func TestEmptyMonthZeroState(t *testing.T) {
 	if len(d.Daily) != 30 || d.Daily[0].Count != 0 {
 		t.Fatalf("daily = %+v", d.Daily[:1])
 	}
-	if len(d.TopTags) != 0 || len(d.CoOccurrence) != 0 {
-		t.Fatalf("tags = %+v / %+v", d.TopTags, d.CoOccurrence)
+	if len(d.TopTags) != 0 {
+		t.Fatalf("tags = %+v", d.TopTags)
 	}
 }
 

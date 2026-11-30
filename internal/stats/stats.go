@@ -45,13 +45,6 @@ type Bucket struct {
 	Count int    `json:"count"`
 }
 
-// CoOccurrence is one symmetric tag pair count.
-type CoOccurrence struct {
-	A     string `json:"a"`
-	B     string `json:"b"`
-	Count int    `json:"count"`
-}
-
 // Hour is one hour-of-day bucket (local time).
 type Hour struct {
 	Hour  int `json:"hour"`
@@ -81,18 +74,17 @@ type Health struct {
 
 // Dashboard is the full statistics screen payload.
 type Dashboard struct {
-	Month        string           `json:"month"`
-	Totals       Totals           `json:"totals"`
-	Daily        []Day            `json:"daily"`
-	Year         []Day            `json:"year"`
-	Composition  []Composition    `json:"composition"`
-	WordBuckets  []Bucket         `json:"word_buckets"`
-	TopTags      []store.TagCount `json:"top_tags"`
-	CoOccurrence []CoOccurrence   `json:"co_occurrence"`
-	Hours        []Hour           `json:"hours"`
-	Todos        Todos            `json:"todos"`
-	Attachments  AttachmentStats  `json:"attachments"`
-	Health       Health           `json:"health"`
+	Month       string           `json:"month"`
+	Totals      Totals           `json:"totals"`
+	Daily       []Day            `json:"daily"`
+	Year        []Day            `json:"year"`
+	Composition []Composition    `json:"composition"`
+	WordBuckets []Bucket         `json:"word_buckets"`
+	TopTags     []store.TagCount `json:"top_tags"`
+	Hours       []Hour           `json:"hours"`
+	Todos       Todos            `json:"todos"`
+	Attachments AttachmentStats  `json:"attachments"`
+	Health      Health           `json:"health"`
 }
 
 // MonthRange returns the local-month bounds for a YYYY-MM selector.
@@ -118,7 +110,7 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 		return nil, err
 	}
 	d := &Dashboard{Month: normalized, Daily: []Day{}, Year: []Day{}, TopTags: []store.TagCount{},
-		CoOccurrence: []CoOccurrence{}, Composition: []Composition{}, WordBuckets: []Bucket{}}
+		Composition: []Composition{}, WordBuckets: []Bucket{}}
 
 	// Month memos.
 	type memoRow struct {
@@ -274,12 +266,6 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 	d.Attachments = att
 	d.Totals.Attachments = att.Images + att.Files
 
-	// Co-occurrence over the month's memos.
-	d.CoOccurrence, err = s.coOccurrence(ctx, start, end)
-	if err != nil {
-		return nil, err
-	}
-
 	// Health over all active memos.
 	row := s.store.DB().QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN notion_page_id='' THEN 1 ELSE 0 END),0),
@@ -306,31 +292,6 @@ func (s *Service) dailyCounts(ctx context.Context, from, to time.Time) (map[stri
 			return nil, err
 		}
 		out[time.UnixMilli(ms).Local().Format("2006-01-02")]++
-	}
-	return out, rows.Err()
-}
-
-func (s *Service) coOccurrence(ctx context.Context, start, end time.Time) ([]CoOccurrence, error) {
-	rows, err := s.store.DB().QueryContext(ctx, `SELECT a.normalized_name, b.normalized_name, COUNT(*)
-		FROM memo_tags ma
-		JOIN tags a ON a.id=ma.tag_id
-		JOIN memo_tags mb ON mb.memo_id=ma.memo_id AND mb.tag_id<>ma.tag_id
-		JOIN tags b ON b.id=mb.tag_id
-		JOIN memos m ON m.id=ma.memo_id
-		WHERE m.deleted_at IS NULL AND m.created_at>=? AND m.created_at<? AND a.normalized_name<b.normalized_name
-		GROUP BY a.normalized_name, b.normalized_name
-		ORDER BY COUNT(*) DESC, a.normalized_name, b.normalized_name`, start.UnixMilli(), end.UnixMilli())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []CoOccurrence{}
-	for rows.Next() {
-		var c CoOccurrence
-		if err := rows.Scan(&c.A, &c.B, &c.Count); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
 	}
 	return out, rows.Err()
 }

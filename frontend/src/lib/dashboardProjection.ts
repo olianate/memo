@@ -61,16 +61,6 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
   const topTags = [...tagCounts.entries()]
     .map(([name, count]) => tagFor(name, count))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  const pairs = new Map<string, number>();
-  for (const m of inMonth) {
-    const tags = [...new Set((m.tags ?? []).map((t) => t.normalized))].sort();
-    for (let i = 0; i < tags.length; i++) {
-      for (let j = i + 1; j < tags.length; j++) {
-        const key = `${tags[i]}|${tags[j]}`;
-        pairs.set(key, (pairs.get(key) ?? 0) + 1);
-      }
-    }
-  }
   const attachments = inMonth.flatMap((m) => m.attachments ?? []);
   const activeDays = new Set(inMonth.map((m) => m.day)).size;
   const wordsBuckets = [0, 0, 0, 0, 0, 0];
@@ -104,12 +94,6 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
       count: wordsBuckets[i],
     })),
     top_tags: topTags,
-    co_occurrence: [...pairs.entries()]
-      .map(([key, count]) => {
-        const [a, b] = key.split("|");
-        return { a, b, count };
-      })
-      .sort((a, b) => b.count - a.count),
     hours,
     todos: { total: todoTotal, done: todoDone },
     attachments: {

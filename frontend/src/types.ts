@@ -276,12 +276,6 @@ export interface Bucket {
   count: number;
 }
 
-export interface CoOccurrence {
-  a: string;
-  b: string;
-  count: number;
-}
-
 export interface HourCount {
   hour: number;
   count: number;
@@ -301,7 +295,6 @@ export interface Dashboard {
   composition: Composition[];
   word_buckets: Bucket[];
   top_tags: Tag[];
-  co_occurrence: CoOccurrence[];
   hours: HourCount[];
   todos: { total: number; done: number };
   attachments: { images: number; files: number; bytes: number };

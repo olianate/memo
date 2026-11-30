@@ -23,15 +23,6 @@ export interface Bucket {
 }
 
 /**
- * CoOccurrence is one symmetric tag pair count.
- */
-export interface CoOccurrence {
-    "a": string;
-    "b": string;
-    "count": number;
-}
-
-/**
  * Composition counts blocks by type.
  */
 export interface Composition {
@@ -50,7 +41,6 @@ export interface Dashboard {
     "composition": Composition[] | null;
     "word_buckets": Bucket[] | null;
     "top_tags": store$0.TagCount[] | null;
-    "co_occurrence": CoOccurrence[] | null;
     "hours": Hour[] | null;
     "todos": Todos;
     "attachments": AttachmentStats;

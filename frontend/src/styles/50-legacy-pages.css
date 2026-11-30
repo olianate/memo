@@ -273,38 +273,6 @@
   color: var(--faint);
 }
 
-.co-occurrence {
-  display: grid;
-  gap: 3px;
-  font-size: 9px;
-}
-
-.co-head,
-.co-label {
-  color: var(--faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.co-cell {
-  height: 20px;
-  border-radius: 3px;
-  background: var(--panel-soft);
-  display: grid;
-  place-items: center;
-  font-size: 8.5px;
-  color: var(--accent-strong);
-}
-
-.co-cell.has-value {
-  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
-}
-
-.co-cell.is-self {
-  background: transparent;
-}
-
 .hour-chart {
   display: flex;
   align-items: flex-end;

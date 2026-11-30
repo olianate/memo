@@ -17,7 +17,8 @@ describe("StatsPage", () => {
     expect(screen.getByText("每日记录")).toBeInTheDocument();
     expect(screen.getByText("内容构成")).toBeInTheDocument();
     expect(screen.getByText(/共 9 块/)).toBeInTheDocument();
-    expect(screen.getByText("标签共现")).toBeInTheDocument();
+    expect(screen.getByText("标签云")).toBeInTheDocument();
+    expect(screen.getByTitle("#工作 · 2 条")).toBeInTheDocument();
     expect(screen.getByText("同步与存储健康")).toBeInTheDocument();
   });
 
@@ -25,11 +26,10 @@ describe("StatsPage", () => {
     const empty = dashboard({
       totals: { notes: 0, words: 0, tags: 0, attachments: 0, active_days: 0 },
       top_tags: [],
-      co_occurrence: [],
       daily: [],
     });
     render(<StatsPage backend={backendWith(empty)} onError={() => {}} />);
     expect(await screen.findByText(/这个月还没有记录/)).toBeInTheDocument();
-    expect(screen.getByText("还没有足够的标签形成共现。")).toBeInTheDocument();
+    expect(screen.getByText("这个月还没有可以组成标签云的标签。")).toBeInTheDocument();
   });
 });
