@@ -321,7 +321,8 @@ func withTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 }
 
 // WipeLocalData deletes every memo, tag, attachment row and sync log. Settings
-// and the device identity survive so the next launch starts clean.
+// and the device identity survive, but sync cursors are reset so reconnecting an
+// archive imports its rows instead of assuming the wiped copies are still here.
 func (s *Store) WipeLocalData(ctx context.Context) error {
 	return withTx(ctx, s.db, func(tx *sql.Tx) error {
 		for _, stmt := range []string{
@@ -334,6 +335,7 @@ func (s *Store) WipeLocalData(ctx context.Context) error {
 			`DELETE FROM memos_fts`,
 			`DELETE FROM tags`,
 			`DELETE FROM sync_log`,
+			`UPDATE device_state SET last_pull_at=NULL, last_full_scan_at=NULL, last_trash_sweep_at=NULL WHERE id=1`,
 		} {
 			if _, err := tx.ExecContext(ctx, stmt); err != nil {
 				return err

@@ -141,15 +141,47 @@ type RestoreProgress struct {
 	CurrentID string `json:"current_id,omitempty"`
 }
 
-// RestoreAll downloads every missing body and attachment, emitting progress.
+// RestoreAll scans the archive from the beginning, imports memos missing from
+// the local library, then downloads every evicted body and attachment.
 func (s *Service) RestoreAll(ctx context.Context) (RestoreProgress, error) {
+	if !s.canSync(ctx) {
+		return RestoreProgress{}, errors.New("Notion is offline or sync is disabled")
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+
+	before, err := s.allActiveMemos(ctx)
+	if err != nil {
+		return RestoreProgress{}, err
+	}
+	existing := make(map[string]bool, len(before))
+	for _, m := range before {
+		existing[m.ID] = true
+	}
+	g, ds, err := s.gatewayFor(ctx)
+	if err != nil {
+		return RestoreProgress{}, err
+	}
+	// A local wipe removes rows, not the remote archive. Ignore saved cursors:
+	// they only describe what this device pulled before the wipe.
+	if err := s.fullScanFrom(ctx, g, ds, time.Unix(0, 0)); err != nil {
+		return RestoreProgress{}, err
+	}
+	now := s.clock()
+	if err := s.store.SetLastFullScan(ctx, now); err != nil {
+		return RestoreProgress{}, err
+	}
+	if err := s.store.SetLastPull(ctx, now); err != nil {
+		return RestoreProgress{}, err
+	}
+
 	memos, err := s.allActiveMemos(ctx)
 	if err != nil {
 		return RestoreProgress{}, err
 	}
 	targets := []domain.Memo{}
 	for _, m := range memos {
-		if presence.Evicted(m) {
+		if presence.Evicted(m) || (!existing[m.ID] && m.NotionPageID != "") {
 			targets = append(targets, m)
 		}
 	}
@@ -166,6 +198,7 @@ func (s *Service) RestoreAll(ctx context.Context) (RestoreProgress, error) {
 		}
 		s.emit("restore:progress", progress)
 	}
+	progress.CurrentID = ""
 	s.emit("restore:done", progress)
 	return progress, lastErr
 }

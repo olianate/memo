@@ -592,6 +592,38 @@ func TestFullScanImportsRemoteMemos(t *testing.T) {
 	}
 }
 
+func TestFullScanWindowUsesNotionCreatedTime(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, "dev-b", nil)
+	now := time.Now().UTC().Truncate(time.Second)
+	seed := func(id, memoID string, created, businessCreated time.Time) {
+		e.fake.SeedPage(notion.Page{
+			ID: id, CreatedTime: created, LastEditedTime: now,
+			Properties: map[string]notion.PropertyValue{
+				"名称":                {Type: "title", Title: []notion.RichText{{Type: "text", PlainText: memoID}}},
+				notion.PropMemoID:   {Type: "rich_text", RichText: []notion.RichText{{Type: "text", PlainText: memoID}}},
+				notion.PropCreated:  {Type: "date", Date: &notion.DateValue{Start: businessCreated.Format(time.RFC3339)}},
+				notion.PropUpdated:  {Type: "date", Date: &notion.DateValue{Start: now.Format(time.RFC3339)}},
+				notion.PropRevision: {Type: "number", Number: float64Ptr(1)},
+				notion.PropStatus:   {Type: "select", Select: &notion.Option{Name: notion.StatusActive}},
+			},
+		}, []notion.Block{{Object: "block", Type: "paragraph", Paragraph: &notion.TextBlock{RichText: []notion.RichText{{Type: "text", PlainText: memoID}}}}})
+	}
+	seed("page-window-1", "memo-window-1", now.Add(-2*time.Hour), now)
+	seed("page-window-2", "memo-window-2", now.Add(-time.Hour), now.Add(-24*time.Hour))
+	e.fake.IncompleteAt = 1
+	e.fake.IncompletePageSize = 1
+
+	if err := e.svc.FullScan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"memo-window-1", "memo-window-2"} {
+		if _, err := e.store.GetMemo(ctx, id); err != nil {
+			t.Fatalf("full scan skipped %s: %v", id, err)
+		}
+	}
+}
+
 func TestStatusReturnsToIdleAfterPull(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, "dev-b", nil)
@@ -1056,6 +1088,46 @@ func TestHydrationRestoresEvictedAttachmentBytes(t *testing.T) {
 	}
 	if !strings.Contains(got.Body, "attachment://"+got.Attachments[0].ID) {
 		t.Fatalf("body = %q", got.Body)
+	}
+}
+
+func TestRestoreAllImportsRemoteMemosAfterLocalWipe(t *testing.T) {
+	ctx := context.Background()
+	source := newEnv(t, "dev-a", nil)
+	memo, err := source.store.CreateMemo(ctx, store.MemoInput{Body: "restore after wipe", Tags: []string{"archive"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.svc.PushOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// A fresh local library can still have recent sync cursors if the profile
+	// was wiped in-place. Restore-all must scan the archive from the beginning,
+	// not treat those cursors as proof that the remote rows are already local.
+	e := newEnv(t, "dev-b", source.fake)
+	if err := e.store.SetLastPull(ctx, *e.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.SetLastFullScan(ctx, *e.now); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := e.svc.RestoreAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.Total != 1 || progress.Completed != 1 || progress.Failed != 0 {
+		t.Fatalf("progress = %+v", progress)
+	}
+	restored, err := e.store.GetMemo(ctx, memo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Body != "restore after wipe" || restored.LocalState != domain.LocalPresent {
+		t.Fatalf("restored memo = %+v", restored)
+	}
+	if len(restored.Tags) != 1 || restored.Tags[0].Name != "archive" {
+		t.Fatalf("restored tags = %+v", restored.Tags)
 	}
 }
 

@@ -87,7 +87,11 @@ Run before calling a build releasable. Use a disposable profile:
 - [ ] Pin a memo (`保留本地`): it is never evicted.
 - [ ] Local-only memos are never evicted.
 - [ ] Open an evicted memo offline: placeholder + retry, no data loss.
-- [ ] `从 Notion 恢复全部` reports progress and restores every evicted memo.
+- [ ] `从 Notion 恢复全部` scans the archive from the beginning, imports memos
+      missing locally, reports progress, and restores every evicted memo.
+- [ ] After `删除全部本地数据`, reconnect to the same Notion database and run
+      `从 Notion 恢复全部`: old remote memos return even if sync cursors were
+      recent before the wipe.
 
 ## Settings and packaging
 
