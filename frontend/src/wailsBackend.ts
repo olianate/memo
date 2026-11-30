@@ -220,6 +220,9 @@ export const wailsBackend: Backend = {
   async setSyncPaused(paused) {
     await SyncSvc.SetPaused(paused);
   },
+  async setSyncProxy(mode, address) {
+    await SettingsSvc.SetSyncProxy(mode, address);
+  },
   async syncNow() {
     await SyncSvc.SyncNow();
   },

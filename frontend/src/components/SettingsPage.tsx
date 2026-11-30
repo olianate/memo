@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { SettingsPageBackend } from "../backend";
+import type { Settings } from "../types";
 import { SettingsController } from "../lib/settings";
 import { humanBytes, relativeTime } from "../lib/format";
 import { Onboarding } from "./Onboarding";
@@ -97,6 +98,8 @@ export function SettingsPage({
     errors,
     hotkey,
     mcpPort,
+    proxyMode,
+    proxyUrl,
     backup,
     restore,
     logsPath,
@@ -381,6 +384,53 @@ export function SettingsPage({
               </button>
             </>
           )}
+        </Card>
+
+        <Card title="同步代理" hint="仅影响 Notion 同步、归档连接与附件下载。">
+          <div className="settings-row">
+            <span>代理模式</span>
+            <select
+              aria-label="代理模式"
+              value={proxyMode}
+              onChange={(e) => controller.setProxyMode(e.target.value as Settings["sync_proxy_mode"])}
+            >
+              <option value="none">不使用代理</option>
+              <option value="system">使用系统代理</option>
+              <option value="manual">手动配置</option>
+            </select>
+          </div>
+          {proxyMode === "manual" && (
+            <div className="settings-row">
+              <span>代理地址</span>
+              <div className="inline-form">
+                <input
+                  value={proxyUrl}
+                  onChange={(e) => controller.setProxyUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:7890"
+                  aria-label="代理地址"
+                  spellCheck={false}
+                />
+              </div>
+            </div>
+          )}
+          <div className="button-row">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() => void controller.saveSyncProxy()}
+            >
+              保存代理设置
+            </button>
+          </div>
+          <p className="fine-print">
+            {proxyMode === "none"
+              ? "所有 Notion 请求直连，忽略系统代理与环境变量。"
+              : proxyMode === "system"
+                ? "读取 Windows Internet 设置里的静态代理（不支持 PAC 脚本）；没有静态代理时回退到 HTTP_PROXY / HTTPS_PROXY 环境变量。"
+                : "支持 http://、https://、socks5://；需要认证时可写成 http://用户名:密码@主机:端口。"}
+            保存后下一轮同步生效。
+          </p>
         </Card>
 
         <Card title="MCP 服务" hint="让本地 AI 客户端通过 Model Context Protocol 搜索、创建、修改和删除记录。">

@@ -13,6 +13,8 @@ function settings(overrides: Partial<Settings> = {}): Settings {
     immediate_eviction: false,
     sync_enabled: true,
     sync_paused: false,
+    sync_proxy_mode: "system",
+    sync_proxy_url: "",
     notion_connected: true,
     workspace_name: "工作区",
     workspace_file_limit: 5 * 1024 * 1024,
@@ -68,11 +70,28 @@ describe("SettingsController", () => {
     await page.load();
     page.setHotkey("CommandOrControl+Alt+M");
     page.setMcpPort("9000");
+    page.setProxyMode("manual");
+    page.setProxyUrl("http://127.0.0.1:7890");
 
     await page.reload();
 
     expect(page.getSnapshot().hotkey).toBe("CommandOrControl+Alt+M");
     expect(page.getSnapshot().mcpPort).toBe("9000");
+    expect(page.getSnapshot().proxyMode).toBe("manual");
+    expect(page.getSnapshot().proxyUrl).toBe("http://127.0.0.1:7890");
+  });
+
+  it("saves the proxy draft", async () => {
+    const setSyncProxy = vi.fn(async () => {});
+    const page = new SettingsController(fakeBackend({ setSyncProxy }));
+    await page.load();
+    page.setProxyMode("manual");
+    page.setProxyUrl("socks5://127.0.0.1:1080");
+
+    await page.saveSyncProxy();
+
+    expect(setSyncProxy).toHaveBeenCalledWith("manual", "socks5://127.0.0.1:1080");
+    expect(page.getSnapshot().message).toBe("代理设置已保存");
   });
 
   it("keeps loading when the error log request fails", async () => {

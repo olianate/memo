@@ -59,6 +59,25 @@ describe("SettingsPage sync", () => {
     await waitFor(() => expect(setSyncEnabled).toHaveBeenCalledWith(true));
     expect(setSyncPaused).toHaveBeenCalledWith(false);
   });
+
+  it("saves a manual proxy address", async () => {
+    const setSyncProxy = vi.fn(async () => undefined);
+    const backend = {
+      ...demoBackend,
+      settings: async () => ({ ...(await demoBackend.settings()), onboarded: true }),
+      setSyncProxy,
+    };
+
+    render(<SettingsPage backend={backend} onSettingsChanged={() => {}} onError={() => {}} />);
+
+    fireEvent.change(await screen.findByRole("combobox", { name: "代理模式" }), { target: { value: "manual" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "代理地址" }), {
+      target: { value: "socks5://127.0.0.1:1080" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存代理设置" }));
+
+    await waitFor(() => expect(setSyncProxy).toHaveBeenCalledWith("manual", "socks5://127.0.0.1:1080"));
+  });
 });
 
 describe("SettingsPage logs", () => {

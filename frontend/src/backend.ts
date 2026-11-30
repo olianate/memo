@@ -80,6 +80,7 @@ export interface Backend {
   syncStatus(): Promise<SyncStatus>;
   setSyncEnabled(enabled: boolean): Promise<void>;
   setSyncPaused(paused: boolean): Promise<void>;
+  setSyncProxy(mode: Settings["sync_proxy_mode"], address: string): Promise<void>;
   syncNow(): Promise<void>;
   validateToken(token: string): Promise<Workspace>;
   parentPages(token: string, query: string): Promise<ParentPageList>;
@@ -150,6 +151,7 @@ export type SettingsControllerBackend = Pick<
   | "tags"
   | "errorLogs"
   | "setTheme"
+  | "setSyncProxy"
   | "exportBackup"
   | "restoreAll"
   | "exportLogs"

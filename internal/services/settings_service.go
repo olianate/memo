@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/olianate/memo/internal/config"
+	"github.com/olianate/memo/internal/netproxy"
 	"github.com/olianate/memo/internal/store"
 )
 
@@ -34,6 +35,8 @@ type SettingsDTO struct {
 	ImmediateEviction  bool   `json:"immediate_eviction"`
 	SyncEnabled        bool   `json:"sync_enabled"`
 	SyncPaused         bool   `json:"sync_paused"`
+	SyncProxyMode      string `json:"sync_proxy_mode"`
+	SyncProxyURL       string `json:"sync_proxy_url"`
 	NotionConnected    bool   `json:"notion_connected"`
 	WorkspaceName      string `json:"workspace_name"`
 	WorkspaceFileLimit int64  `json:"workspace_file_limit"`
@@ -92,6 +95,8 @@ func (s *SettingsService) Get() SettingsDTO {
 		ImmediateEviction:  s.cfg.Bool(ctx, config.KeyRetentionImmediate),
 		SyncEnabled:        s.cfg.Bool(ctx, config.KeySyncEnabled),
 		SyncPaused:         s.cfg.Bool(ctx, config.KeySyncPaused),
+		SyncProxyMode:      s.cfg.Get(ctx, config.KeySyncProxyMode),
+		SyncProxyURL:       s.cfg.Get(ctx, config.KeySyncProxyURL),
 		NotionConnected:    s.cfg.Bool(ctx, config.KeyNotionConfigured),
 		WorkspaceName:      s.cfg.Get(ctx, config.KeyNotionWorkspace),
 		WorkspaceFileLimit: limit,
@@ -162,6 +167,20 @@ func (s *SettingsService) SetMCP(enabled bool, port int) error {
 		return err
 	}
 	return s.cfg.SetBool(ctx, config.KeyMCPEnabled, enabled)
+}
+
+// SetSyncProxy validates and stores the proxy used by Notion sync. A manual
+// address accepts http, https, socks5, and socks5h URLs.
+func (s *SettingsService) SetSyncProxy(mode, address string) error {
+	settings, err := netproxy.Normalize(mode, address)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	if err := s.cfg.Set(ctx, config.KeySyncProxyMode, settings.Mode); err != nil {
+		return err
+	}
+	return s.cfg.Set(ctx, config.KeySyncProxyURL, settings.URL)
 }
 
 // SetRetention changes the eviction window. Accepted: 7, 30, 90, or -1 never.

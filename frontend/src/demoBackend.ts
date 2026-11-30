@@ -52,6 +52,8 @@ class DemoStore {
     immediate_eviction: false,
     sync_enabled: true,
     sync_paused: false,
+    sync_proxy_mode: "system",
+    sync_proxy_url: "",
     notion_connected: true,
     workspace_name: "演示工作区",
     workspace_file_limit: 5 * 1024 * 1024,
@@ -473,6 +475,10 @@ export const demoBackend: Backend = {
     demo.settings.sync_paused = paused;
     demo.status.paused = paused;
     demo.status.state = paused ? "paused" : "idle";
+  },
+  async setSyncProxy(mode, address) {
+    demo.settings.sync_proxy_mode = mode;
+    demo.settings.sync_proxy_url = address;
   },
   async syncNow() {
     demo.status.last_success = iso(now());
