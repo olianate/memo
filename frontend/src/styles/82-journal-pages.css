@@ -440,25 +440,56 @@
   background: var(--accent);
 }
 
+.tag-cloud-card {
+  grid-column: 1 / -1;
+}
+
 .tag-cloud {
+  position: relative;
+  width: min(100%, 480px);
+  aspect-ratio: 1;
+  margin: 10px auto 4px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 68%);
+}
+
+.tag-cloud.is-static {
   display: flex;
   flex-wrap: wrap;
-  align-content: flex-start;
-  align-items: baseline;
+  align-content: center;
+  justify-content: center;
   gap: 6px 16px;
-  min-height: 96px;
+  padding: 28px;
+}
+
+.tag-cloud.is-static .tag-cloud-item {
+  position: static;
+  transform: none;
 }
 
 .tag-cloud-item {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
   color: var(--ink-2);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
   font-family: var(--serif);
-  line-height: 1.25;
+  line-height: 1;
   white-space: nowrap;
-  transition: color 160ms var(--ease);
+  transition: color 160ms var(--ease), transform 160ms var(--ease);
 }
 
 .tag-cloud-item:hover {
   color: var(--accent);
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.tag-cloud.is-static .tag-cloud-item:hover {
+  transform: scale(1.06);
 }
 
 .hour-chart {

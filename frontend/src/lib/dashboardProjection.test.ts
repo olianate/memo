@@ -43,7 +43,6 @@ describe("buildDashboard", () => {
     expect(result.year).toHaveLength(365);
     expect(result.totals).toMatchObject({ notes: 2, attachments: 1, active_days: 2 });
     expect(result.totals.words).toBeGreaterThan(0);
-    expect(result.todos).toEqual({ total: 1, done: 1 });
     expect(result.top_tags.map((t) => [t.name, t.count])).toEqual([
       ["工作", 2],
       ["笔记", 1],

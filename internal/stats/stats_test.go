@@ -102,11 +102,8 @@ func TestDashboardAggregates(t *testing.T) {
 	for _, c := range d.Composition {
 		comp[c.Type] = c.Count
 	}
-	if comp["paragraph"] != 2 || comp["heading"] != 1 || comp["todo"] != 2 || comp["quote"] != 1 {
+	if comp["paragraph"] != 2 || comp["heading"] != 1 || comp["quote"] != 1 {
 		t.Fatalf("composition = %+v", comp)
-	}
-	if d.Todos.Total != 2 || d.Todos.Done != 1 {
-		t.Fatalf("todos = %+v", d.Todos)
 	}
 	if d.Hours[9].Count != 1 || d.Hours[22].Count != 1 || d.Hours[10].Count != 1 {
 		t.Fatalf("hours = %+v", d.Hours)

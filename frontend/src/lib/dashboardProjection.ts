@@ -44,8 +44,6 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
   const compositionMap: Record<string, number> = {};
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   let words = 0;
-  let todoTotal = 0;
-  let todoDone = 0;
   for (const m of inMonth) {
     const stats = analyzeBody(m.body);
     words += stats.words;
@@ -53,8 +51,6 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
     for (const [key, count] of Object.entries(stats.composition)) {
       compositionMap[key] = (compositionMap[key] ?? 0) + count;
     }
-    todoTotal += stats.todoTotal;
-    todoDone += stats.todoDone;
   }
   const tagCounts = new Map<string, number>();
   for (const m of inMonth) for (const t of m.tags ?? []) tagCounts.set(t.name, (tagCounts.get(t.name) ?? 0) + 1);
@@ -85,7 +81,7 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
     },
     daily,
     year: yearDays,
-    composition: ["paragraph", "heading", "list", "todo", "quote", "code", "attachment"].map((type) => ({
+    composition: ["paragraph", "heading", "list", "quote", "code", "attachment"].map((type) => ({
       type,
       count: compositionMap[type] ?? 0,
     })),
@@ -95,7 +91,6 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
     })),
     top_tags: topTags,
     hours,
-    todos: { total: todoTotal, done: todoDone },
     attachments: {
       images: attachments.filter((a) => a.kind === "image").length,
       files: attachments.filter((a) => a.kind === "file").length,

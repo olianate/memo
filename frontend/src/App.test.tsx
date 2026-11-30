@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
 import App from "./App";
 import { demoBackend } from "./demoBackend";
 import { memo } from "./test/fixtures";
@@ -105,6 +106,52 @@ describe("App", () => {
     );
     await screen.findByRole("button", { name: "点击恢复同步" });
     expect(screen.queryByText(/等待同步/)).not.toBeInTheDocument();
+  });
+
+  it("opens a modal editor and protects dirty changes", async () => {
+    const existing = memo({ id: "existing", day: "2026-11-21", body: "已有 Memo", tags: [] });
+    const backend: Backend = {
+      ...demoBackend,
+      list: async () => [existing],
+      get: async () => existing,
+    };
+    render(<App backend={backend} />);
+
+    fireEvent.click(await screen.findByText("已有 Memo"));
+    const dialog = await screen.findByRole("dialog", { name: "编辑 Memo" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(document.querySelector(".app-background")).toHaveAttribute("inert");
+    const editor = within(dialog).getByLabelText("Markdown 正文");
+    const view = EditorView.findFromDOM(editor);
+    act(() => view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "尚未保存的修改" } }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "关闭 Memo 编辑器" }));
+
+    expect(await screen.findByRole("heading", { name: "保存未完成的更改？" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(within(dialog).getByLabelText("Markdown 正文")).toHaveTextContent("尚未保存的修改");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "关闭 Memo 编辑器" }));
+    fireEvent.click(await screen.findByRole("button", { name: "放弃更改" }));
+    expect(await screen.findByRole("heading", { name: "全部 Memo", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "编辑 Memo" })).not.toBeInTheDocument();
+    expect(document.querySelector(".app-background")).not.toHaveAttribute("inert");
+  });
+
+  it("opens global search from settings", async () => {
+    const found = memo({ id: "found", day: "2026-11-21", body: "设计评审记录", tags: [] });
+    const backend: Backend = {
+      ...demoBackend,
+      list: async () => [],
+      search: vi.fn(async () => [{ memo: found, before: "", match: "设计", after: "评审记录" }]),
+    };
+    render(<App backend={backend} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "设置" }));
+    await screen.findByRole("heading", { name: "设置" });
+    fireEvent.change(screen.getByRole("textbox", { name: "搜索笔记" }), { target: { value: "设计" } });
+
+    expect(await screen.findByRole("heading", { name: "搜索 Memo", level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(backend.search).toHaveBeenCalled());
   });
 
   it("collapses and restores the sidebar", async () => {

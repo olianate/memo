@@ -1,16 +1,104 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Attachment, SyncStatus } from "./types";
-import type { StickyBackend } from "./backend";
+import type { Backend, StickyBackend } from "./backend";
 import { isWailsRuntime, onAppEvent } from "./backend";
 import { wailsBackend } from "./wailsBackend";
 import { demoBackend } from "./demoBackend";
 import { MarkdownEditor } from "./components/MarkdownEditor";
 import { fileToBase64 } from "./lib/files";
+import { appendAttachment, attachmentLine, removeAttachmentLine } from "./lib/bodyProjection";
 import { installGlobalErrorHandlers, reportError, setErrorSink } from "./lib/errorLog";
-import { CloseIcon, PaperclipIcon } from "./components/Icons";
+import { ArchiveIcon, CloseIcon, PaperclipIcon, SendIcon } from "./components/Icons";
+import "./styles/91-sticky-workbench.css";
 
-export default function StickyApp({ backend }: { backend?: StickyBackend }) {
+type StickyAppBackend = StickyBackend & Pick<Backend, "showMain">;
+type SyncTone = "local" | "online" | "pending" | "error";
+
+function isMacPlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Mac|iPhone|iPad|iPod/i.test(`${navigator.platform} ${navigator.userAgent}`);
+}
+
+function shortcutModifierLabel(token: string, mac: boolean): string {
+  switch (token.toLowerCase()) {
+    case "cmdorctrl":
+    case "commandorcontrol":
+    case "cmd":
+    case "command":
+      return mac ? "⌘" : "Ctrl";
+    case "ctrl":
+    case "control":
+      return mac ? "⌃" : "Ctrl";
+    case "optionoralt":
+    case "alt":
+    case "option":
+      return mac ? "⌥" : "Alt";
+    case "shift":
+      return mac ? "⇧" : "Shift";
+    case "super":
+    case "meta":
+    case "win":
+      return mac ? "⌘" : "Win";
+    default:
+      return token;
+  }
+}
+
+function formatGlobalShortcut(accelerator: string): string {
+  const parts = accelerator.trim().split("+").filter(Boolean);
+  if (!parts.length) return "";
+  const mac = isMacPlatform();
+  const modifiers = parts.slice(0, -1).map((part) => shortcutModifierLabel(part, mac));
+  if (mac) {
+    const order: Record<string, number> = { "⌃": 0, "⌥": 1, "⇧": 2, "⌘": 3 };
+    modifiers.sort((a, b) => (order[a] ?? 99) - (order[b] ?? 99));
+  }
+  const rawKey = parts[parts.length - 1];
+  const keyLabels: Record<string, string> = {
+    space: "Space",
+    return: mac ? "↩" : "Enter",
+    enter: mac ? "↩" : "Enter",
+    escape: "Esc",
+    plus: "+",
+    "forward delete": "Delete",
+    "page up": "Page Up",
+    "page down": "Page Down",
+  };
+  const key = keyLabels[rawKey.toLowerCase()] ?? (rawKey.length === 1 ? rawKey.toUpperCase() : rawKey);
+  return [...modifiers, key].join(mac ? "" : " + ");
+}
+
+function describeSync(status: SyncStatus): { label: string; tone: SyncTone } {
+  if (!status.enabled) return { label: "同步未开启", tone: "local" };
+  if (!status.configured) return { label: "同步未配置", tone: "local" };
+  if (status.paused || status.state === "paused") return { label: "同步已暂停", tone: "local" };
+  if (status.state === "offline") return { label: "离线 · 本地可用", tone: "pending" };
+  if (status.state === "error") return { label: "同步需处理", tone: "error" };
+  if (status.state === "syncing") return { label: "同步中…", tone: "pending" };
+  if (!status.active) return { label: "同步未激活", tone: "local" };
+  if (status.pending > 0) return { label: `${status.pending} 条待同步`, tone: "pending" };
+  if (status.retrying > 0) return { label: `${status.retrying} 条重试中`, tone: "pending" };
+  if (!status.last_success) return { label: "尚未同步", tone: "local" };
+  return { label: "已同步", tone: "online" };
+}
+
+function bodyForSave(body: string, attachments: Attachment[], removedIds: Set<string>): string {
+  let next = body;
+  for (const id of removedIds) next = removeAttachmentLine(next, id);
+  const referenced = new Set(Array.from(next.matchAll(/attachment:\/\/([^\s)]+)/g), (match) => match[1]));
+  for (const attachment of attachments) {
+    if (referenced.has(attachment.id)) continue;
+    next = appendAttachment(next, attachmentLine(attachment.kind, attachment.id, attachment.name));
+  }
+  return next;
+}
+
+export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
   const b = backend ?? (isWailsRuntime() ? wailsBackend : demoBackend);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadInFlight = useRef(false);
+  const removedAttachmentIds = useRef(new Set<string>());
   const [body, setBody] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [knownTags, setKnownTags] = useState<{ id: string; name: string; count: number }[]>([]);
@@ -18,12 +106,15 @@ export default function StickyApp({ backend }: { backend?: StickyBackend }) {
   const [draftId, setDraftId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [globalShortcut, setGlobalShortcut] = useState("");
   const [syncLabel, setSyncLabel] = useState("本地优先");
+  const [syncTone, setSyncTone] = useState<SyncTone>("local");
   const [submitOnEnter, setSubmitOnEnter] = useState(true);
-  const uploading = useRef(false);
   const saveKey = submitOnEnter ? "Enter" : "Shift+Enter";
   const newlineKey = submitOnEnter ? "Shift+Enter" : "Enter";
+  const saveDisabled = saving || uploading;
 
   useEffect(() => {
     setErrorSink((report) => b.reportError(report));
@@ -35,31 +126,55 @@ export default function StickyApp({ backend }: { backend?: StickyBackend }) {
   }, [b]);
 
   useEffect(() => {
-    void b.tags().then((rows) => setKnownTags(rows.map((t) => ({ id: t.id, name: t.name, count: t.count }))));
+    void b.tags().then((rows) => setKnownTags(rows.map((t) => ({ id: t.id, name: t.name, count: t.count })))).catch(() => {});
   }, [b]);
 
   useEffect(() => {
-    void b
-      .settings()
-      .then((settings) => setSubmitOnEnter(settings.submit_on_enter))
-      .catch(() => {});
+    let alive = true;
+    let removeThemeListener: (() => void) | undefined;
+    const loadSettings = () => {
+      void b
+        .settings()
+        .then((settings) => {
+          if (!alive) return;
+          setSubmitOnEnter(settings.submit_on_enter);
+          setGlobalShortcut(formatGlobalShortcut(settings.hotkey));
+          removeThemeListener?.();
+          removeThemeListener = undefined;
+          if (typeof document === "undefined") return;
+          const media =
+            typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+          const applyTheme = () => {
+            const resolved = settings.theme === "system" ? (media?.matches ? "dark" : "light") : settings.theme;
+            document.documentElement.dataset.theme = resolved;
+          };
+          applyTheme();
+          if (settings.theme === "system" && media) {
+            media.addEventListener("change", applyTheme);
+            removeThemeListener = () => media.removeEventListener("change", applyTheme);
+          }
+        })
+        .catch(() => {});
+    };
+    loadSettings();
+    window.addEventListener("focus", loadSettings);
+    return () => {
+      alive = false;
+      removeThemeListener?.();
+      window.removeEventListener("focus", loadSettings);
+    };
   }, [b]);
 
   useEffect(() => {
     const apply = (status: SyncStatus) => {
-      setSyncLabel(
-        !status.enabled
-          ? "本地优先"
-          : status.state === "syncing"
-            ? "同步中…"
-            : status.state === "error"
-              ? "同步错误"
-              : status.state === "paused"
-                ? "同步已暂停"
-                : "已同步",
-      );
+      const next = describeSync(status);
+      setSyncLabel(next.label);
+      setSyncTone(next.tone);
     };
-    void b.syncStatus().then(apply).catch(() => {});
+    void b.syncStatus().then(apply).catch(() => {
+      setSyncLabel("本地优先");
+      setSyncTone("local");
+    });
     return onAppEvent("sync:status", (data) => apply(data as SyncStatus));
   }, [b]);
 
@@ -68,16 +183,18 @@ export default function StickyApp({ backend }: { backend?: StickyBackend }) {
     setTags([]);
     setAttachments([]);
     setDraftId(null);
+    removedAttachmentIds.current.clear();
   };
 
   const save = async () => {
-    if (saving || uploading.current) return;
+    if (saving || uploadInFlight.current) return;
     if (!body.trim() && attachments.length === 0 && !draftId) return;
     setSaving(true);
     setError("");
     try {
-      if (draftId) await b.update(draftId, body, tags, false);
-      else await b.create(body, tags);
+      const persistedBody = bodyForSave(body, attachments, removedAttachmentIds.current);
+      if (draftId) await b.update(draftId, persistedBody, tags, false);
+      else await b.create(persistedBody, tags);
       reset();
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2000);
@@ -89,80 +206,97 @@ export default function StickyApp({ backend }: { backend?: StickyBackend }) {
     }
   };
 
-  const hide = () => {
+  const hide = useCallback(() => {
     void b.hideSticky().catch(() => {});
+  }, [b]);
+
+  const openMain = async () => {
+    try {
+      await b.showMain();
+    } catch (e) {
+      reportError(e, { action: "show_main" }, "sticky");
+      setError(e instanceof Error ? e.message : String(e));
+    }
   };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const lightbox = rootRef.current?.querySelector<HTMLElement>(".lightbox");
+      if (lightbox) {
         event.preventDefault();
-        hide();
+        event.stopPropagation();
+        lightbox.click();
+        return;
       }
+      event.preventDefault();
+      hide();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [hide]);
 
   const addFiles = async (files: File[]) => {
-    if (!files.length) return;
-    uploading.current = true;
+    if (!files.length || uploadInFlight.current) return;
+    uploadInFlight.current = true;
+    setUploading(true);
+    setError("");
+    let id = draftId;
     try {
       const payloads = await Promise.all(files.map(fileToBase64));
-      let id = draftId;
       if (!id) {
         const memo = await b.createWithAttachments(body, tags, payloads);
         id = memo.id;
         setDraftId(id);
+        setAttachments(memo.attachments ?? []);
       } else {
-        await b.addAttachments(id, payloads);
+        const added = await b.addAttachments(id, payloads);
+        setAttachments((current) => [...current, ...added]);
       }
-      const memo = await b.get(id);
-      setBody(memo.body ?? "");
-      setTags((memo.tags ?? []).map((t) => t.name));
-      setAttachments(memo.attachments ?? []);
     } catch (e) {
-      reportError(e, { action: "add_attachment", draft_id: draftId }, "sticky");
+      reportError(e, { action: "add_attachment", draft_id: id }, "sticky");
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      uploading.current = false;
+      uploadInFlight.current = false;
+      setUploading(false);
     }
   };
 
-  const removeAttachment = async (id: string) => {
+  const removeAttachment = async (attachmentId: string) => {
     if (!draftId) return;
     try {
-      await b.removeAttachment(id);
-      const memo = await b.get(draftId);
-      setBody(memo.body ?? "");
-      setAttachments(memo.attachments ?? []);
+      await b.removeAttachment(attachmentId);
+      removedAttachmentIds.current.add(attachmentId);
+      setAttachments((current) => current.filter((attachment) => attachment.id !== attachmentId));
     } catch (e) {
-      reportError(e, { action: "remove_attachment", draft_id: draftId, attachment_id: id }, "sticky");
+      reportError(e, { action: "remove_attachment", draft_id: draftId, attachment_id: attachmentId }, "sticky");
       setError(e instanceof Error ? e.message : String(e));
     }
   };
 
+  const draftHint = draftId ? `草稿已存在本地，继续输入后 ${saveKey} 更新` : `${saveKey} 保存 · ${newlineKey} 换行 · Esc 隐藏`;
+
   return (
-    <div className="sticky-root">
+    <div ref={rootRef} className="sticky-root" role="region" aria-label="快速记录窗口" aria-busy={uploading}>
       <header className="sticky-header sticky-drag">
         <div className="sticky-title">
-          <span className="sticky-dot" />
+          <span className="sticky-dot" aria-hidden="true" />
           <strong>快速记录</strong>
-          <kbd>Ctrl Shift Space</kbd>
+          {globalShortcut && <kbd title={`全局快捷键：${globalShortcut}`}>{globalShortcut}</kbd>}
         </div>
         <div className="sticky-actions">
-          {saved && <span className="saved-pill">已保存</span>}
+          {saved && <span className="saved-pill" role="status">已保存</span>}
           <button
             type="button"
             className="icon-button"
             aria-label="添加附件"
-            title="添加附件"
-            onClick={() => document.querySelector<HTMLInputElement>(".sticky-file-input")?.click()}
+            title={uploading ? "附件上传中…" : "添加附件"}
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
           >
             <PaperclipIcon size={16} />
           </button>
-          <button type="button" className="icon-button" aria-label="关闭快速记录" title="Esc 关闭" onClick={hide}>
+          <button type="button" className="icon-button" aria-label="关闭快速记录" title="Esc 隐藏" onClick={hide}>
             <CloseIcon size={16} />
           </button>
         </div>
@@ -186,9 +320,11 @@ export default function StickyApp({ backend }: { backend?: StickyBackend }) {
           onRemoveAttachment={(id) => void removeAttachment(id)}
         />
         <input
+          ref={fileInputRef}
           type="file"
           multiple
           className="file-input sticky-file-input"
+          disabled={uploading}
           onChange={(e) => {
             void addFiles(Array.from(e.target.files ?? []));
             e.target.value = "";
@@ -197,15 +333,55 @@ export default function StickyApp({ backend }: { backend?: StickyBackend }) {
       </div>
 
       <footer className="sticky-footer">
-        <span>
-          {error ? <span className="inline-error">{error}</span> : `${saveKey} 保存 · ${newlineKey} 换行 · Esc 隐藏 · ${syncLabel}`}
-        </span>
-        <button type="button" className="send-button small" onClick={() => void save()} disabled={saving} aria-label="保存">
-          {saving ? <span className="spinner" /> : <span aria-hidden="true">↑</span>}
+        <div className="sticky-footer-status">
+          {error ? (
+            <span className="inline-error sticky-error" role="alert" title={error}>
+              {error}
+            </span>
+          ) : uploading ? (
+            <span className="sticky-uploading" role="status" aria-live="polite">
+              <span className="spinner" aria-hidden="true" />附件上传中…
+            </span>
+          ) : (
+            <span className={`sticky-sync is-${syncTone}`} role="status" title={syncLabel}>
+              <span className="sticky-sync-dot" aria-hidden="true" />{syncLabel}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="send-button small sticky-save"
+          onClick={() => void save()}
+          disabled={saveDisabled}
+          aria-label={saving ? "正在保存" : uploading ? "附件上传中，暂不能保存" : "保存"}
+        >
+          {saving ? (
+            <span className="spinner" aria-hidden="true" />
+          ) : (
+            <>
+              <SendIcon size={14} />
+              <span>保存</span>
+            </>
+          )}
         </button>
       </footer>
 
-      {draftId && <div className="sticky-draft-hint">草稿已存在本地，继续输入后 {saveKey} 更新</div>}
+      <div className="sticky-statusbar">
+        <span className="sticky-draft-hint" title={draftHint}>
+          {draftId ? (
+            `本地草稿 · ${saveKey} 更新`
+          ) : (
+            <>
+              <span>{saveKey} 保存</span>
+              <span className="sticky-hint-extra"> · {newlineKey} 换行 · Esc 隐藏</span>
+            </>
+          )}
+        </span>
+        <button type="button" className="sticky-main-link" onClick={() => void openMain()}>
+          <ArchiveIcon size={12} />打开主窗口
+        </button>
+      </div>
+
       <span className="sr-only">{knownTags.length} 个已有标签</span>
     </div>
   );

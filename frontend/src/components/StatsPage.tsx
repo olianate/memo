@@ -4,12 +4,12 @@ import type { StatsBackend } from "../backend";
 import { currentMonth, formatMonth, humanBytes } from "../lib/format";
 import { Heatmap } from "./common";
 import { RefreshIcon } from "./Icons";
+import { TagCloud } from "./TagCloud";
 
 const compositionLabels: Record<string, string> = {
   paragraph: "段落",
   heading: "标题",
   list: "列表",
-  todo: "待办",
   quote: "引用",
   code: "代码",
   attachment: "附件",
@@ -19,7 +19,6 @@ const compositionColors: Record<string, string> = {
   paragraph: "#8a3a2e",
   heading: "#3d6650",
   list: "#8c6420",
-  todo: "#b07a2a",
   quote: "#6f6655",
   code: "#948b7b",
   attachment: "#9c352b",
@@ -28,10 +27,12 @@ const compositionColors: Record<string, string> = {
 export function StatsPage({
   backend,
   onError,
+  onTag,
   initialMonth,
 }: {
   backend: StatsBackend;
   onError: (message: string) => void;
+  onTag: (name: string) => void;
   initialMonth?: string;
 }) {
   const [month, setMonth] = useState(initialMonth || currentMonth());
@@ -208,48 +209,15 @@ export function StatsPage({
           </div>
         </section>
 
-        <section className="stat-card">
+        <section className="stat-card tag-cloud-card">
           <div className="stat-card-head">
-            <h3>标签 Top</h3>
-            <span>v1 标签是扁平的</span>
-          </div>
-          <div className="bucket-list">
-            {data.top_tags.slice(0, 8).map((tag) => (
-              <div className="bucket-row" key={tag.id ?? tag.name}>
-                <span>#{tag.name}</span>
-                <div className="bucket-track">
-                  <i style={{ width: `${(tag.count / maxTag) * 100}%` }} />
-                </div>
-                <em>{tag.count}</em>
-              </div>
-            ))}
-            {data.top_tags.length === 0 && <div className="muted">这个月还没有标签。</div>}
-          </div>
-        </section>
-
-        <section className="stat-card">
-          <div className="stat-card-head">
-            <h3>标签云</h3>
+            <h3>词云图</h3>
             <span>字号随使用频率变化</span>
           </div>
           {data.top_tags.length > 0 ? (
-            <div className="tag-cloud">
-              {data.top_tags.map((tag) => {
-                const weight = Math.sqrt(tag.count / maxTag);
-                return (
-                  <span
-                    className="tag-cloud-item"
-                    key={tag.id ?? tag.name}
-                    style={{ fontSize: `${11 + weight * 11}px`, opacity: 0.6 + weight * 0.4 }}
-                    title={`#${tag.name} · ${tag.count} 条`}
-                  >
-                    #{tag.name}
-                  </span>
-                );
-              })}
-            </div>
+            <TagCloud tags={data.top_tags} maxTag={maxTag} onTag={onTag} />
           ) : (
-            <div className="muted">这个月还没有可以组成标签云的标签。</div>
+            <div className="muted">这个月还没有可以组成词云图的标签。</div>
           )}
         </section>
 
@@ -276,15 +244,6 @@ export function StatsPage({
 
         <section className="stat-card">
           <div className="stat-card-head">
-            <h3>待办完成</h3>
-            <span>{data.todos.done} / {data.todos.total}</span>
-          </div>
-          <div className="progress large">
-            <i style={{ width: `${data.todos.total ? (data.todos.done / data.todos.total) * 100 : 0}%` }} />
-          </div>
-          <p className="muted">{data.todos.total === 0 ? "这个月没有待办。" : `完成率 ${Math.round((data.todos.done / data.todos.total) * 100)}%`}</p>
-
-          <div className="stat-card-head spaced">
             <h3>附件</h3>
             <span>{humanBytes(data.attachments.bytes)}</span>
           </div>

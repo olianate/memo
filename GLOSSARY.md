@@ -57,7 +57,7 @@ A memo marked deleted via the `Status` property; the Notion page stays active so
 _Avoid_: Deleted page, trash
 
 **Statistics**:
-Local aggregates computed from the SQLite store: monthly totals, daily bar chart, yearly heatmap, content composition, word buckets, top tags and a tag cloud, hour-of-day, todo completion, attachment counts, and sync/storage health.
+Local aggregates computed from the SQLite store: monthly totals, daily bar chart, yearly heatmap, content composition, word buckets, a circular clickable tag word cloud, hour-of-day, attachment counts, and sync/storage health.
 _Avoid_: Analytics, insights
 
 **Gate**:

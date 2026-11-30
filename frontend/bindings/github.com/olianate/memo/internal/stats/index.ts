@@ -9,6 +9,5 @@ export type {
     Day,
     Health,
     Hour,
-    Todos,
     Totals
 } from "./models.js";

@@ -24,3 +24,5 @@ Linked libraries and build dependencies (permissive licenses, mostly MIT/BSD/
 ISC/Apache-2.0) are listed with their versions in go.mod and
 frontend/package.json. Release binaries are built from this repository by
 .github/workflows/release.yml.
+
+  d3-cloud (https://github.com/jasondavies/d3-cloud) — BSD-3-Clause.

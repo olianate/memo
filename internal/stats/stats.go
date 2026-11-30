@@ -51,12 +51,6 @@ type Hour struct {
 	Count int `json:"count"`
 }
 
-// Todos is monthly todo completion.
-type Todos struct {
-	Total int `json:"total"`
-	Done  int `json:"done"`
-}
-
 // AttachmentStats separates images and files.
 type AttachmentStats struct {
 	Images int   `json:"images"`
@@ -82,7 +76,6 @@ type Dashboard struct {
 	WordBuckets []Bucket         `json:"word_buckets"`
 	TopTags     []store.TagCount `json:"top_tags"`
 	Hours       []Hour           `json:"hours"`
-	Todos       Todos            `json:"todos"`
 	Attachments AttachmentStats  `json:"attachments"`
 	Health      Health           `json:"health"`
 }
@@ -144,7 +137,6 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 	wordTotal := 0
 	composition := map[string]int{}
 	buckets := []int{0, 0, 0, 0, 0, 0}
-	todos := Todos{}
 	hours := make([]int, 24)
 	tagSet := map[string]bool{}
 	att := AttachmentStats{}
@@ -174,12 +166,9 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 		composition["paragraph"] += bs.Paragraph
 		composition["heading"] += bs.Heading
 		composition["list"] += bs.List
-		composition["todo"] += bs.Todo
 		composition["quote"] += bs.Quote
 		composition["code"] += bs.Code
 		composition["attachment"] += bs.Attachment
-		todos.Total += bs.Todo
-		todos.Done += bs.TodoDone
 	}
 
 	// Daily points for the month.
@@ -202,14 +191,13 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 	}
 
 	d.Totals = Totals{Notes: len(memos), Words: wordTotal, ActiveDays: len(activeDays)}
-	for _, key := range []string{"paragraph", "heading", "list", "todo", "quote", "code", "attachment"} {
+	for _, key := range []string{"paragraph", "heading", "list", "quote", "code", "attachment"} {
 		d.Composition = append(d.Composition, Composition{Type: key, Count: composition[key]})
 	}
 	labels := []string{"0–50", "51–100", "101–200", "201–400", "401–800", "800+"}
 	for i, label := range labels {
 		d.WordBuckets = append(d.WordBuckets, Bucket{Label: label, Count: buckets[i]})
 	}
-	d.Todos = todos
 	for h := 0; h < 24; h++ {
 		d.Hours = append(d.Hours, Hour{Hour: h, Count: hours[h]})
 	}

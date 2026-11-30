@@ -1,10 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Composer } from "./Composer";
 import { demoBackend } from "../demoBackend";
 import { setEditorBody } from "../test/editor";
 
 describe("Composer", () => {
+  beforeEach(() => window.localStorage.removeItem("memo.composer.draft.v1"));
+
+  it("restores an unsent draft after the composer remounts", () => {
+    const { unmount } = render(<Composer backend={demoBackend} onSaved={() => {}} onError={() => {}} />);
+    setEditorBody("跨页面保留的草稿");
+    unmount();
+
+    render(<Composer backend={demoBackend} onSaved={() => {}} onError={() => {}} />);
+    expect(screen.getByLabelText("Markdown 正文")).toHaveTextContent("跨页面保留的草稿");
+    expect(screen.getByText("草稿已保留在本机")).toBeInTheDocument();
+  });
+
   it("saves typed text through the backend seam", async () => {
     const create = vi.spyOn(demoBackend, "create").mockResolvedValue({
       id: "new",

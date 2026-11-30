@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SettingsPage } from "./SettingsPage";
 import { demoBackend } from "../demoBackend";
 import type { UpdateInfo } from "../types";
@@ -19,6 +19,61 @@ function updateInfo(overrides: Partial<UpdateInfo> = {}): UpdateInfo {
     ...overrides,
   };
 }
+
+describe("SettingsPage workbench", () => {
+  it("keeps proxy settings inside Notion while disconnected and removes the standalone card", async () => {
+    const backend = {
+      ...demoBackend,
+      settings: async () => ({
+        ...(await demoBackend.settings()),
+        notion_connected: false,
+      }),
+    };
+
+    const { container } = render(<SettingsPage backend={backend} onSettingsChanged={() => {}} onError={() => {}} />);
+
+    const notionCard = await screen.findByRole("region", { name: "Notion 归档" });
+    const proxyMode = within(notionCard).getByRole("combobox", { name: "代理模式" });
+    const saveProxy = within(notionCard).getByRole("button", { name: "保存代理设置" });
+
+    expect(within(notionCard).getByRole("heading", { name: "网络与代理" })).toBeVisible();
+    expect(proxyMode).toBeVisible();
+    expect(saveProxy).toBeVisible();
+    expect(within(notionCard).getByRole("button", { name: "连接 Notion" })).toBeVisible();
+    expect(notionCard).toContainElement(proxyMode);
+    expect(notionCard).toContainElement(saveProxy);
+    expect(screen.queryByRole("heading", { name: "同步代理" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "同步代理" })).not.toBeInTheDocument();
+    expect(container.querySelectorAll(".settings-card")).toHaveLength(8);
+  });
+
+  it("renders eight anchor groups while keeping every settings card in the DOM", async () => {
+    const { container } = render(<SettingsPage backend={demoBackend} onSettingsChanged={() => {}} onError={() => {}} />);
+
+    const navigation = await screen.findByRole("navigation", { name: "设置分组" });
+    const links = within(navigation).getAllByRole("link");
+    const labels = ["外观", "数据", "保留", "标签", "Notion", "MCP", "日志", "关于"];
+    const sectionIDs = [
+      "settings-appearance",
+      "settings-data",
+      "settings-retention",
+      "settings-tags",
+      "settings-notion",
+      "settings-mcp",
+      "settings-logs",
+      "settings-about",
+    ];
+
+    expect(links.map((link) => link.getAttribute("aria-label"))).toEqual(labels);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(sectionIDs.map((id) => `#${id}`));
+    for (const id of sectionIDs) {
+      expect(document.getElementById(id)).toBeVisible();
+    }
+    const cards = container.querySelectorAll(".settings-card");
+    expect(cards).toHaveLength(8);
+    cards.forEach((card) => expect(card).toBeVisible());
+  });
+});
 
 describe("SettingsPage MCP", () => {
   it("enables the MCP server on the configured port", async () => {
@@ -145,7 +200,7 @@ describe("SettingsPage updates", () => {
 
     render(<SettingsPage backend={backend} onSettingsChanged={() => {}} onError={() => {}} />);
 
-    expect(await screen.findByText("关于")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "关于", level: 3 })).toBeInTheDocument();
     const install = await screen.findByRole("button", { name: /安装 v1\.2\.0 并重启/ });
     expect(checkForUpdates).toHaveBeenCalledTimes(1);
 

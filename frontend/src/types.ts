@@ -296,7 +296,6 @@ export interface Dashboard {
   word_buckets: Bucket[];
   top_tags: Tag[];
   hours: HourCount[];
-  todos: { total: number; done: number };
   attachments: { images: number; files: number; bytes: number };
   health: { local_only: number; synced: number; evicted: number; pending: number };
 }
