@@ -285,7 +285,7 @@ func (s *Store) Restore(ctx context.Context, id string) (*domain.Memo, error) {
 
 // DeleteMemo permanently removes the local row, its search entry and any
 // queued sync operation. Attachment and tag rows cascade. The caller records a
-// page tombstone first when a Notion page exists.
+// page deletion marker first when a Notion page exists.
 func (s *Store) DeleteMemo(ctx context.Context, id string) error {
 	return withTx(ctx, s.db, func(tx *sql.Tx) error {
 		for _, stmt := range []string{

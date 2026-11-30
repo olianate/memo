@@ -13,6 +13,8 @@ import (
 const (
 	KeySyncEnabled        = "sync.enabled"
 	KeySyncPaused         = "sync.paused"
+	KeySyncProxyMode      = "sync.proxy_mode"
+	KeySyncProxyURL       = "sync.proxy_url"
 	KeyRetentionDays      = "retention.days"
 	KeyRetentionImmediate = "retention.immediate"
 	KeyTheme              = "ui.theme"
@@ -41,6 +43,8 @@ const (
 var Defaults = map[string]string{
 	KeyRetentionDays:      "30",
 	KeyRetentionImmediate: "false",
+	KeySyncProxyMode:      "system",
+	KeySyncProxyURL:       "",
 	KeyTheme:              "light",
 	KeyHotkey:             "CmdOrCtrl+Shift+Space",
 	KeySubmitOnEnter:      "true",

@@ -87,7 +87,7 @@ type testEnv struct {
 // useGateway swaps the Notion client behind the onboarding adapter.
 func (e *testEnv) useGateway(gw notion.Gateway) {
 	e.sync.link = archive.New(e.cfg, e.secrets, e.store,
-		func(string) notion.Gateway { return gw },
+		func(string) (notion.Gateway, error) { return gw, nil },
 		e.engine.Wake, e.sync.emitStatus, e.sync.log,
 	)
 }
@@ -412,6 +412,15 @@ func TestSettingsApplyAndBackup(t *testing.T) {
 	}
 	if mcp = e.settings.Get(); mcp.MCPEnabled || mcp.MCPRunning {
 		t.Fatalf("mcp did not stop: %+v", mcp)
+	}
+	if err := e.settings.SetSyncProxy("manual", "socks5://127.0.0.1:1080"); err != nil {
+		t.Fatal(err)
+	}
+	if proxy := e.settings.Get(); proxy.SyncProxyMode != "manual" || proxy.SyncProxyURL != "socks5://127.0.0.1:1080" {
+		t.Fatalf("proxy settings = %+v", proxy)
+	}
+	if err := e.settings.SetSyncProxy("manual", "ftp://127.0.0.1:21"); err == nil {
+		t.Fatal("invalid proxy scheme accepted")
 	}
 	got := e.settings.Get()
 	if got.Theme != "dark" || got.Hotkey != "CmdOrCtrl+Alt+Space" || !got.StartAtLogin || got.RetentionDays != 90 || !got.ImmediateEviction {

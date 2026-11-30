@@ -435,7 +435,8 @@ func (c *Client) AppendChildren(ctx context.Context, blockID string, children []
 	return &out, nil
 }
 
-// DeleteBlock removes one block (used by body replacement).
+// DeleteBlock moves one block or page to Notion's trash (used by body
+// replacement and permanent memo deletion).
 func (c *Client) DeleteBlock(ctx context.Context, blockID string) error {
 	return c.do(ctx, http.MethodDelete, "/blocks/"+blockID, nil, nil)
 }

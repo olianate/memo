@@ -344,6 +344,83 @@ func TestRenameAndMergeTagsDoNotTouchBodies(t *testing.T) {
 	}
 }
 
+func TestTagOptionDeletesTrackRemovalsAndRecreation(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	for _, name := range []string{"alpha", "beta", "gamma"} {
+		if _, err := s.CreateMemo(ctx, MemoInput{Body: name, Tags: []string{name}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tags, err := s.ListTags(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, tag := range tags {
+		ids[tag.NormalizedName] = tag.ID
+	}
+	if _, err := s.RenameTag(ctx, ids["alpha"], "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MergeTags(ctx, ids["beta"], ids["alpha"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteTag(ctx, ids["gamma"]); err != nil {
+		t.Fatal(err)
+	}
+
+	pending, err := s.PendingTagOptionDeletes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, item := range pending {
+		names[item.Name] = true
+	}
+	for _, want := range []string{"alpha", "beta", "gamma"} {
+		if !names[want] {
+			t.Fatalf("pending deletes = %+v, missing %q", pending, want)
+		}
+	}
+
+	// Re-creating a tag means its option is wanted again.
+	if _, err := s.CreateMemo(ctx, MemoInput{Body: "alpha again", Tags: []string{"alpha"}}); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = s.PendingTagOptionDeletes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range pending {
+		if item.Name == "alpha" {
+			t.Fatalf("re-created tag still pending deletion: %+v", pending)
+		}
+	}
+}
+
+func TestTagOptionDeleteTracksOrphanedTag(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	memo, err := s.CreateMemo(ctx, MemoInput{Body: "body", Tags: []string{"orphan"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateMemo(ctx, memo.ID, "body", []string{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.PendingTagOptionDeletes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range pending {
+		if item.Name == "orphan" {
+			return
+		}
+	}
+	t.Fatalf("orphaned tag not queued for option cleanup: %+v", pending)
+}
+
 func TestTagRenameReindexesAndQueuesPropertyPush(t *testing.T) {
 	ctx := context.Background()
 	s := testStore(t)

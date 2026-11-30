@@ -244,22 +244,70 @@ export class WorkspaceController {
     this.patch({
       view,
       activeTag: "",
+      selected: null,
       query: "",
+      error: "",
       showFilters: false,
       results: [],
       searching: false,
+      sidebarOpen: window.innerWidth > 720 ? this.state.sidebarOpen : false,
     });
+    document.querySelector<HTMLElement>(".content")?.scrollTo?.({ top: 0 });
+    void this.loadMemos();
+  };
+
+  startNew = () => {
+    this.cancelSearch();
+    this.patch({
+      view: "all",
+      activeTag: "",
+      from: "",
+      to: "",
+      selected: null,
+      query: "",
+      error: "",
+      showFilters: false,
+      results: [],
+      searching: false,
+      sidebarOpen: window.innerWidth > 720 ? this.state.sidebarOpen : false,
+    });
+    document.querySelector<HTMLElement>(".content")?.scrollTo?.({ top: 0 });
     void this.loadMemos();
   };
 
   setTag = (name: string) => {
     this.cancelSearch();
-    this.patch({ activeTag: name, view: "tag", query: "", results: [], searching: false });
+    this.patch({
+      activeTag: name,
+      view: "tag",
+      selected: null,
+      query: "",
+      error: "",
+      results: [],
+      searching: false,
+      sidebarOpen: window.innerWidth > 720 ? this.state.sidebarOpen : false,
+    });
+    document.querySelector<HTMLElement>(".content")?.scrollTo?.({ top: 0 });
     void this.loadMemos();
   };
 
   setQuery = (value: string) => {
-    this.patch({ query: value });
+    if (value.trim() && (this.state.view === "stats" || this.state.view === "settings" || this.state.selected)) {
+      this.cancelSearch();
+      this.patch({
+        view: "all",
+        selected: null,
+        activeTag: "",
+        query: value,
+        results: [],
+        searching: false,
+        showFilters: false,
+      });
+      this.scheduleSearch();
+      void this.loadMemos();
+      return;
+    }
+    this.patch({ query: value, results: value.trim() ? this.state.results : [] });
     this.scheduleSearch();
   };
 

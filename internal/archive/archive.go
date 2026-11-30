@@ -124,16 +124,21 @@ type Connector struct {
 	cfg     *config.Store
 	secrets Secrets
 	outbox  Outbox
-	client  func(token string) notion.Gateway
+	client  func(token string) (notion.Gateway, error)
 	wake    func()
 	changed func()
 	log     Logger
 }
 
 // New builds the connector. wake and changed may be nil; log may be nil.
-func New(cfg *config.Store, secrets Secrets, outbox Outbox, client func(token string) notion.Gateway, wake, changed func(), log Logger) *Connector {
+func New(cfg *config.Store, secrets Secrets, outbox Outbox, client func(token string) (notion.Gateway, error), wake, changed func(), log Logger) *Connector {
 	if client == nil {
-		client = func(token string) notion.Gateway { return notion.NewClient(token) }
+		client = func(token string) (notion.Gateway, error) {
+			ctx := context.Background()
+			return notion.NewClientWithProxy(token,
+				cfg.Get(ctx, config.KeySyncProxyMode),
+				cfg.Get(ctx, config.KeySyncProxyURL))
+		}
 	}
 	if wake == nil {
 		wake = func() {}
@@ -154,7 +159,11 @@ func (c *Connector) ValidateToken(ctx context.Context, token string) (info Works
 	if token == "" {
 		return Workspace{}, errors.New("请输入 Notion 集成令牌")
 	}
-	me, err := c.client(token).Me(ctx)
+	client, err := c.client(token)
+	if err != nil {
+		return Workspace{}, friendlyError(err)
+	}
+	me, err := client.Me(ctx)
 	if err != nil {
 		return Workspace{}, friendlyError(err)
 	}
@@ -169,7 +178,11 @@ func (c *Connector) ParentPages(ctx context.Context, token, query string) (out P
 	if token == "" {
 		return PageList{}, errors.New("请输入 Notion 集成令牌")
 	}
-	found, err := c.client(token).SearchParentPages(ctx, strings.TrimSpace(query))
+	client, err := c.client(token)
+	if err != nil {
+		return PageList{}, friendlyError(err)
+	}
+	found, err := client.SearchParentPages(ctx, strings.TrimSpace(query))
 	if err != nil {
 		return PageList{}, friendlyError(err)
 	}
@@ -207,7 +220,10 @@ func (c *Connector) ResolveTarget(ctx context.Context, token, target string) (ou
 	if id == "" {
 		return Target{}, errors.New("无法识别 Notion 链接或 ID。请在 Notion 菜单中复制链接后重试")
 	}
-	client := c.client(token)
+	client, err := c.client(token)
+	if err != nil {
+		return Target{}, friendlyError(err)
+	}
 	page, pageErr := client.GetPage(ctx, id)
 	if pageErr == nil {
 		if page.InTrash {
@@ -238,7 +254,10 @@ func (c *Connector) PreviewDatabase(ctx context.Context, token, target string) (
 	if id == "" {
 		return Preview{}, errors.New("无法识别数据库链接或 ID")
 	}
-	client := c.client(token)
+	client, err := c.client(token)
+	if err != nil {
+		return Preview{}, friendlyError(err)
+	}
 	ds, err := client.ResolveDataSource(ctx, id)
 	if err != nil {
 		return Preview{}, friendlyError(err)
@@ -299,7 +318,10 @@ func (c *Connector) Connect(ctx context.Context, req ConnectRequest) (result Res
 	if c.cfg.Bool(ctx, config.KeyNotionConfigured) {
 		return Result{}, errors.New("已经连接了一个 Notion 归档，请先断开再重新连接")
 	}
-	client := c.client(token)
+	client, err := c.client(token)
+	if err != nil {
+		return Result{}, friendlyError(err)
+	}
 	me, err := client.Me(ctx)
 	if err != nil {
 		return Result{}, friendlyError(err)

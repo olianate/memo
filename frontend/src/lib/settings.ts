@@ -21,6 +21,9 @@ export interface SettingsState {
   hotkey: string;
   /** Unsaved text in the MCP port field. */
   mcpPort: string;
+  /** Unsaved proxy choice, applied by saveSyncProxy. */
+  proxyMode: Settings["sync_proxy_mode"];
+  proxyUrl: string;
   backup: BackupResult | null;
   restore: RestoreProgress | null;
   logsPath: string;
@@ -51,6 +54,8 @@ const EMPTY: SettingsState = {
   errors: [],
   hotkey: "",
   mcpPort: "8765",
+  proxyMode: "system",
+  proxyUrl: "",
   backup: null,
   restore: null,
   logsPath: "",
@@ -111,6 +116,16 @@ export class SettingsController {
 
   setMcpPort = (value: string) => this.patch({ mcpPort: value });
 
+  setProxyMode = (value: Settings["sync_proxy_mode"]) => this.patch({ proxyMode: value });
+
+  setProxyUrl = (value: string) => this.patch({ proxyUrl: value });
+
+  /** Persists the proxy draft; the next sync cycle connects through it. */
+  async saveSyncProxy(): Promise<void> {
+    const { proxyMode, proxyUrl } = this.state;
+    await this.perform(() => this.backend.setSyncProxy(proxyMode, proxyUrl), "代理设置已保存");
+  }
+
   /** Reloads the snapshot and seeds the editable fields. */
   async load(): Promise<void> {
     await this.reload(true);
@@ -134,7 +149,12 @@ export class SettingsController {
         tags,
         errors,
         ...(seedDrafts
-          ? { hotkey: settings.hotkey, mcpPort: String(settings.mcp_port) }
+          ? {
+              hotkey: settings.hotkey,
+              mcpPort: String(settings.mcp_port),
+              proxyMode: settings.sync_proxy_mode,
+              proxyUrl: settings.sync_proxy_url,
+            }
           : {}),
       });
     } catch (error) {

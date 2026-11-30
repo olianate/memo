@@ -1,143 +1,126 @@
-import type { DayCount, ViewId } from "../types";
+import type { Tag, ViewId } from "../types";
 import {
-  MoonIcon,
+  ArchiveIcon,
+  FileIcon,
+  FilterIcon,
+  LockIcon,
+  PaperclipIcon,
   PlusIcon,
   SettingsIcon,
   StatsIcon,
-  SunIcon,
+  TagIcon,
   TrashIcon,
 } from "./Icons";
 
-const monthNames = ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"];
+const primaryNavigation = [
+  { view: "all", label: "全部 Memo", icon: FileIcon },
+  { view: "local", label: "仅本地", icon: LockIcon },
+  { view: "synced", label: "已归档", icon: ArchiveIcon },
+  { view: "attachments", label: "含附件", icon: PaperclipIcon },
+  { view: "untagged", label: "无标签", icon: FilterIcon },
+] as const;
 
-function recentMonths(heatmap: DayCount[]): string[] {
-  const seen = new Set<string>();
-  for (const day of heatmap) {
-    if (day.date) seen.add(day.date.slice(0, 7));
-  }
-  if (seen.size === 0) {
-    const now = new Date();
-    seen.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
-  }
-  return Array.from(seen).sort().slice(-5).reverse();
-}
+const utilityNavigation = [
+  { view: "stats", label: "统计", icon: StatsIcon },
+  { view: "trash", label: "回收站", icon: TrashIcon },
+  { view: "settings", label: "设置", icon: SettingsIcon },
+] as const;
 
 export function Sidebar({
   activeView,
-  heatmap,
-  month,
-  theme,
+  activeTag,
+  tags,
+  counts,
   onNew,
   onView,
-  onMonth,
-  onSettings,
-  onTrash,
-  onToggleTheme,
+  onTag,
 }: {
   activeView: ViewId;
-  heatmap: DayCount[];
-  month: string;
-  theme: "light" | "dark" | "system";
+  activeTag: string;
+  tags: Tag[];
+  counts: { notes: number };
   onNew: () => void;
   onView: (view: ViewId) => void;
-  onMonth: (month: string) => void;
-  onSettings: () => void;
-  onTrash: () => void;
-  onToggleTheme: () => void;
+  onTag: (tag: string) => void;
 }) {
-  const months = recentMonths(heatmap);
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const visibleTags = tags.slice(0, 5);
+  const tagActive = activeView === "tag" && Boolean(activeTag);
 
   return (
     <aside className="sidebar" id="app-sidebar" aria-label="memo 导航">
-      <div className="rail-top">
-        <button
-          type="button"
-          className="rail-mark"
-          onClick={() => onView("all")}
-          aria-label="memo 全部笔记"
-          title="memo"
-        >
-          m
-        </button>
-        <button
-          type="button"
-          className="rail-new"
-          onClick={onNew}
-          aria-label="新建记录"
-          title="新建记录 · N"
-        >
-          <PlusIcon size={18} />
+      <div className="wb-sidebar-brand">
+        <button type="button" className="wb-brand" onClick={() => onView("all")} aria-label="memo 全部笔记">
+          <span className="wb-brand-mark" aria-hidden="true">m</span>
+          <span className="wb-brand-name">memo</span>
         </button>
       </div>
 
-      <div className="rail-months" aria-label="按月份浏览">
-        {months.map((key) => {
-          const [year, value] = key.split("-");
-          const active = month === key;
+      <button type="button" className="wb-new" onClick={onNew} aria-label="新建记录">
+        <PlusIcon size={18} />
+        <span>新建 Memo</span>
+      </button>
+
+      <nav className="wb-sidebar-section wb-primary-nav" aria-label="Memo 筛选">
+        <div className="wb-nav-label">记录</div>
+        {primaryNavigation.map((item) => {
+          const Icon = item.icon;
+          const active = activeView === item.view && !tagActive;
           return (
             <button
               type="button"
-              key={key}
-              className={`rail-month ${active ? "is-active" : ""} ${key === currentMonth ? "is-current" : ""}`}
-              onClick={() => onMonth(key)}
-              aria-current={active ? "true" : undefined}
-              aria-label={`${year}年${monthNames[Number(value) - 1]}${active ? "，正在查看" : ""}`}
-              title={`${year}年${monthNames[Number(value) - 1]}`}
+              className={`wb-nav-item${active ? " is-active" : ""}`}
+              key={item.view}
+              onClick={() => onView(item.view)}
+              aria-current={active ? "page" : undefined}
             >
-              {String(Number(value)).padStart(2, "0")}
+              <Icon size={18} />
+              <span>{item.label}</span>
+              {item.view === "all" && <em>{counts.notes}</em>}
             </button>
           );
         })}
-      </div>
+      </nav>
 
-      <div className="rail-foot">
-        <button
-          type="button"
-          className={`rail-item ${activeView === "stats" ? "is-active" : ""}`}
-          onClick={() => onView("stats")}
-          aria-current={activeView === "stats" ? "page" : undefined}
-          aria-label="记录统计"
-          title="记录统计"
-        >
-          <StatsIcon size={16} />
-          <span className="rail-text">记录统计</span>
-        </button>
-        <button
-          type="button"
-          className={`rail-item ${activeView === "trash" ? "is-active" : ""}`}
-          onClick={onTrash}
-          aria-current={activeView === "trash" ? "page" : undefined}
-          aria-label="回收站"
-          title="回收站"
-        >
-          <TrashIcon size={16} />
-          <span className="rail-text">回收站</span>
-        </button>
-        <span className="rail-sep" aria-hidden="true" />
-        <button
-          type="button"
-          className={`rail-item ${activeView === "settings" ? "is-active" : ""}`}
-          onClick={onSettings}
-          aria-current={activeView === "settings" ? "page" : undefined}
-          aria-label="设置"
-          title="设置"
-        >
-          <SettingsIcon size={16} />
-          <span className="rail-text">设置</span>
-        </button>
-        <button
-          type="button"
-          className="rail-item"
-          onClick={onToggleTheme}
-          aria-label="切换主题"
-          title="切换主题"
-        >
-          {theme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
-          <span className="rail-text">切换主题</span>
-        </button>
-      </div>
+      <nav className="wb-sidebar-section wb-tag-nav" aria-label="常用标签">
+        <div className="wb-nav-label">常用标签</div>
+        {visibleTags.map((tag) => {
+          const active = tagActive && activeTag === tag.name;
+          return (
+            <button
+              type="button"
+              className={`wb-nav-item wb-tag-item${active ? " is-active" : ""}`}
+              key={tag.id}
+              onClick={() => onTag(tag.name)}
+              aria-label={`筛选标签 ${tag.name}`}
+              aria-current={active ? "page" : undefined}
+            >
+              <TagIcon size={16} />
+              <span>{tag.name}</span>
+              <em>{tag.count}</em>
+            </button>
+          );
+        })}
+        {visibleTags.length === 0 && <p className="wb-nav-empty">标签会出现在这里</p>}
+      </nav>
+
+      <nav className="wb-sidebar-section wb-utility-nav" aria-label="工作台工具">
+        {utilityNavigation.map((item) => {
+          const Icon = item.icon;
+          const active = activeView === item.view;
+          return (
+            <button
+              type="button"
+              className={`wb-nav-item${active ? " is-active" : ""}`}
+              key={item.view}
+              onClick={() => onView(item.view)}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={18} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </aside>
   );
 }

@@ -114,6 +114,8 @@ export interface Settings {
   immediate_eviction: boolean;
   sync_enabled: boolean;
   sync_paused: boolean;
+  sync_proxy_mode: "none" | "system" | "manual";
+  sync_proxy_url: string;
   notion_connected: boolean;
   workspace_name: string;
   workspace_file_limit: number;
@@ -274,12 +276,6 @@ export interface Bucket {
   count: number;
 }
 
-export interface CoOccurrence {
-  a: string;
-  b: string;
-  count: number;
-}
-
 export interface HourCount {
   hour: number;
   count: number;
@@ -299,9 +295,7 @@ export interface Dashboard {
   composition: Composition[];
   word_buckets: Bucket[];
   top_tags: Tag[];
-  co_occurrence: CoOccurrence[];
   hours: HourCount[];
-  todos: { total: number; done: number };
   attachments: { images: number; files: number; bytes: number };
   health: { local_only: number; synced: number; evicted: number; pending: number };
 }

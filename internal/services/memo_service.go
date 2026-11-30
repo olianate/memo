@@ -112,8 +112,8 @@ func (s *MemoService) Restore(id string) (MemoDTO, error) {
 	if err != nil {
 		return MemoDTO{}, err
 	}
-	// A previous purge may have recorded a tombstone before its local delete
-	// failed. Restoring makes the page live again, so drop that marker.
+	// A previous purge may have recorded a deletion marker before its local
+	// delete failed. Restoring makes the page live again, so drop that marker.
 	if memo.NotionPageID != "" {
 		_ = s.store.ClearPurgedPage(ctx, memo.NotionPageID)
 	}
@@ -121,8 +121,8 @@ func (s *MemoService) Restore(id string) (MemoDTO, error) {
 	return toMemoDTO(*memo), nil
 }
 
-// Purge permanently removes one memo from the local trash. A Notion page is
-// queued for a tombstone so a later pull cannot resurrect it.
+// Purge permanently removes one memo from the local trash. Its Notion page is
+// queued for deletion so a later pull cannot resurrect it.
 func (s *MemoService) Purge(id string) error {
 	ctx := contextBackground()
 	memo, err := s.store.GetMemo(ctx, id)
@@ -157,7 +157,7 @@ const trashRetention = 30 * 24 * time.Hour
 
 // PurgeExpiredTrash permanently removes memos that have been in the trash for
 // at least 30 days. It runs independently of Notion sync; purged pages are
-// tombstoned and flushed by the next sync that reaches the server.
+// deleted by the next sync that reaches the server.
 func (s *MemoService) PurgeExpiredTrash() (int, error) {
 	return s.purgeExpiredTrash(contextBackground(), time.Now().UTC())
 }

@@ -178,6 +178,167 @@ func TestPullRejectsUnsafeMemoID(t *testing.T) {
 	}
 }
 
+func TestPushCapsTagOptionsAtNotionLimit(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, "dev-a", nil)
+	options := make([]notion.Option, 0, notion.MaxMultiSelectOptions)
+	for i := 0; i < notion.MaxMultiSelectOptions; i++ {
+		options = append(options, notion.Option{Name: fmt.Sprintf("tag-%03d", i)})
+	}
+	e.fake.DataSources["ds-1"].Options = map[string][]notion.Option{notion.PropTags: options}
+
+	memo, err := e.store.CreateMemo(ctx, store.MemoInput{
+		Body: "at the tag ceiling", Tags: []string{"tag-000", "one-too-many"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.PushOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if calls := e.fake.CallsOf("UpdateDataSourceSchema"); calls != 0 {
+		t.Fatalf("schema updates = %d, want 0", calls)
+	}
+	got, _ := e.store.GetMemo(ctx, memo.ID)
+	if len(got.Tags) != 2 {
+		t.Fatalf("local tags = %+v", got.Tags)
+	}
+	page, ok := e.fake.Pages[got.NotionPageID]
+	if !ok {
+		t.Fatal("page was not created")
+	}
+	if tags := notion.TagsFromPage(*page); len(tags) != 1 || tags[0] != "tag-000" {
+		t.Fatalf("page tags = %v", tags)
+	}
+}
+
+func TestPushAddsTagOptionInLastSlot(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, "dev-a", nil)
+	options := make([]notion.Option, 0, notion.MaxMultiSelectOptions-1)
+	for i := 0; i < notion.MaxMultiSelectOptions-1; i++ {
+		options = append(options, notion.Option{Name: fmt.Sprintf("tag-%03d", i)})
+	}
+	e.fake.DataSources["ds-1"].Options = map[string][]notion.Option{notion.PropTags: options}
+
+	memo, err := e.store.CreateMemo(ctx, store.MemoInput{Body: "fits", Tags: []string{"last-slot"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.PushOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if calls := e.fake.CallsOf("UpdateDataSourceSchema"); calls != 1 {
+		t.Fatalf("schema updates = %d, want 1", calls)
+	}
+	if got := len(e.fake.DataSources["ds-1"].Options[notion.PropTags]); got != notion.MaxMultiSelectOptions {
+		t.Fatalf("options = %d, want %d", got, notion.MaxMultiSelectOptions)
+	}
+	got, _ := e.store.GetMemo(ctx, memo.ID)
+	page, ok := e.fake.Pages[got.NotionPageID]
+	if !ok {
+		t.Fatal("page was not created")
+	}
+	if tags := notion.TagsFromPage(*page); len(tags) != 1 || tags[0] != "last-slot" {
+		t.Fatalf("page tags = %v", tags)
+	}
+}
+
+func TestPushPrunesDeletedTagOptionAndBackfillsSkippedTag(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, "dev-a", nil)
+	options := make([]notion.Option, 0, notion.MaxMultiSelectOptions)
+	for i := 0; i < notion.MaxMultiSelectOptions-1; i++ {
+		options = append(options, notion.Option{Name: fmt.Sprintf("tag-%03d", i)})
+	}
+	options = append(options, notion.Option{Name: "old"})
+	e.fake.DataSources["ds-1"].Options = map[string][]notion.Option{notion.PropTags: options}
+
+	overflow, err := e.store.CreateMemo(ctx, store.MemoInput{
+		Body: "overflow tag waits for a slot", Tags: []string{"tag-000", "overflow"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	retired, err := e.store.CreateMemo(ctx, store.MemoInput{Body: "retire old", Tags: []string{"old"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.PushOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, err := e.store.GetMemo(ctx, overflow.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tags := notion.TagsFromPage(*e.fake.Pages[first.NotionPageID]); len(tags) != 1 || tags[0] != "tag-000" {
+		t.Fatalf("first push should only project the existing option: %v", tags)
+	}
+
+	tags, err := e.store.ListTags(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oldID string
+	for _, tag := range tags {
+		if tag.NormalizedName == "old" {
+			oldID = tag.ID
+		}
+	}
+	if oldID == "" {
+		t.Fatal("old tag not found")
+	}
+	if err := e.store.DeleteTag(ctx, oldID); err != nil {
+		t.Fatal(err)
+	}
+
+	// First pass rewrites the retired page, prunes the option and re-queues the
+	// memo whose tag did not fit before. The second pass projects it.
+	if _, err := e.svc.PushOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.PushOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	options = e.fake.DataSources["ds-1"].Options[notion.PropTags]
+	if len(options) != notion.MaxMultiSelectOptions {
+		t.Fatalf("options = %d, want %d: %+v", len(options), notion.MaxMultiSelectOptions, options)
+	}
+	have := map[string]bool{}
+	for _, option := range options {
+		have[option.Name] = true
+	}
+	if have["old"] {
+		t.Fatal("deleted tag option survived")
+	}
+	if !have["overflow"] {
+		t.Fatal("freed slot was not reused by the skipped tag")
+	}
+
+	after, err := e.store.GetMemo(ctx, overflow.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tags := notion.TagsFromPage(*e.fake.Pages[after.NotionPageID]); len(tags) != 2 {
+		t.Fatalf("page tags after backfill = %v", tags)
+	}
+	retiredAfter, err := e.store.GetMemo(ctx, retired.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tags := notion.TagsFromPage(*e.fake.Pages[retiredAfter.NotionPageID]); len(tags) != 0 {
+		t.Fatalf("retired page still has tags: %v", tags)
+	}
+	pending, err := e.store.PendingTagOptionDeletes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("pending deletes = %+v", pending)
+	}
+}
+
 func TestPushUpdateReplacesBodyAndBumpsRevision(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, "dev-a", nil)
@@ -318,7 +479,7 @@ func TestPurgedPageIsSkippedByFullScan(t *testing.T) {
 	}
 }
 
-func TestPushFlushesPurgedPageTombstone(t *testing.T) {
+func TestPushDeletesPurgedPageFromNotion(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, "dev-a", nil)
 	pageID := "page-purged"
@@ -330,10 +491,16 @@ func TestPushFlushesPurgedPageTombstone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if purged, _ := e.store.IsPagePurged(ctx, pageID); purged {
-		t.Fatal("tombstone marker was not cleared")
+		t.Fatal("purge marker was not cleared")
 	}
-	if !notion.DeletedFromPage(*e.fake.Pages[pageID]) {
-		t.Fatal("purged page was not tombstoned")
+	if page := e.fake.Pages[pageID]; page == nil || !page.InTrash {
+		t.Fatal("purged page was not moved to the Notion trash")
+	}
+	if n := e.fake.CallsOf("DeleteBlock"); n != 1 {
+		t.Fatalf("DeleteBlock calls = %d, want 1", n)
+	}
+	if n := e.fake.CallsOf("UpdatePage"); n != 0 {
+		t.Fatalf("purged page was still tombstoned with UpdatePage (%d calls)", n)
 	}
 }
 

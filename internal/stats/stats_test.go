@@ -102,20 +102,14 @@ func TestDashboardAggregates(t *testing.T) {
 	for _, c := range d.Composition {
 		comp[c.Type] = c.Count
 	}
-	if comp["paragraph"] != 2 || comp["heading"] != 1 || comp["todo"] != 2 || comp["quote"] != 1 {
+	if comp["paragraph"] != 2 || comp["heading"] != 1 || comp["quote"] != 1 {
 		t.Fatalf("composition = %+v", comp)
-	}
-	if d.Todos.Total != 2 || d.Todos.Done != 1 {
-		t.Fatalf("todos = %+v", d.Todos)
 	}
 	if d.Hours[9].Count != 1 || d.Hours[22].Count != 1 || d.Hours[10].Count != 1 {
 		t.Fatalf("hours = %+v", d.Hours)
 	}
 	if len(d.TopTags) != 2 || d.TopTags[0].Name != "life" || d.TopTags[0].Count != 2 {
 		t.Fatalf("top tags = %+v", d.TopTags)
-	}
-	if len(d.CoOccurrence) != 1 || d.CoOccurrence[0].A != "life" || d.CoOccurrence[0].B != "work" {
-		t.Fatalf("co-occurrence = %+v", d.CoOccurrence)
 	}
 	if d.Health.Evicted != 1 || d.Health.Synced != 0 || d.Health.LocalOnly != 3 {
 		t.Fatalf("health = %+v", d.Health)
@@ -139,8 +133,8 @@ func TestEmptyMonthZeroState(t *testing.T) {
 	if len(d.Daily) != 30 || d.Daily[0].Count != 0 {
 		t.Fatalf("daily = %+v", d.Daily[:1])
 	}
-	if len(d.TopTags) != 0 || len(d.CoOccurrence) != 0 {
-		t.Fatalf("tags = %+v / %+v", d.TopTags, d.CoOccurrence)
+	if len(d.TopTags) != 0 {
+		t.Fatalf("tags = %+v", d.TopTags)
 	}
 }
 

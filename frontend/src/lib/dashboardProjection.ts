@@ -44,8 +44,6 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
   const compositionMap: Record<string, number> = {};
   const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
   let words = 0;
-  let todoTotal = 0;
-  let todoDone = 0;
   for (const m of inMonth) {
     const stats = analyzeBody(m.body);
     words += stats.words;
@@ -53,24 +51,12 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
     for (const [key, count] of Object.entries(stats.composition)) {
       compositionMap[key] = (compositionMap[key] ?? 0) + count;
     }
-    todoTotal += stats.todoTotal;
-    todoDone += stats.todoDone;
   }
   const tagCounts = new Map<string, number>();
   for (const m of inMonth) for (const t of m.tags ?? []) tagCounts.set(t.name, (tagCounts.get(t.name) ?? 0) + 1);
   const topTags = [...tagCounts.entries()]
     .map(([name, count]) => tagFor(name, count))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  const pairs = new Map<string, number>();
-  for (const m of inMonth) {
-    const tags = [...new Set((m.tags ?? []).map((t) => t.normalized))].sort();
-    for (let i = 0; i < tags.length; i++) {
-      for (let j = i + 1; j < tags.length; j++) {
-        const key = `${tags[i]}|${tags[j]}`;
-        pairs.set(key, (pairs.get(key) ?? 0) + 1);
-      }
-    }
-  }
   const attachments = inMonth.flatMap((m) => m.attachments ?? []);
   const activeDays = new Set(inMonth.map((m) => m.day)).size;
   const wordsBuckets = [0, 0, 0, 0, 0, 0];
@@ -95,7 +81,7 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
     },
     daily,
     year: yearDays,
-    composition: ["paragraph", "heading", "list", "todo", "quote", "code", "attachment"].map((type) => ({
+    composition: ["paragraph", "heading", "list", "quote", "code", "attachment"].map((type) => ({
       type,
       count: compositionMap[type] ?? 0,
     })),
@@ -104,14 +90,7 @@ export function buildDashboard(memos: Memo[], month: string, pending: number): D
       count: wordsBuckets[i],
     })),
     top_tags: topTags,
-    co_occurrence: [...pairs.entries()]
-      .map(([key, count]) => {
-        const [a, b] = key.split("|");
-        return { a, b, count };
-      })
-      .sort((a, b) => b.count - a.count),
     hours,
-    todos: { total: todoTotal, done: todoDone },
     attachments: {
       images: attachments.filter((a) => a.kind === "image").length,
       files: attachments.filter((a) => a.kind === "file").length,

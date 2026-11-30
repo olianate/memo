@@ -180,7 +180,8 @@ func (g *Gateway) RetrieveDataSource(ctx context.Context, id string) (*notion.Da
 	return ds, nil
 }
 
-// UpdateDataSourceSchema merges property types.
+// UpdateDataSourceSchema replaces property types. Select and multi-select
+// option lists follow Notion semantics: omitted options are removed.
 func (g *Gateway) UpdateDataSourceSchema(ctx context.Context, id string, properties map[string]notion.PropertySchema) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -203,10 +204,10 @@ func (g *Gateway) UpdateDataSourceSchema(ctx context.Context, id string, propert
 			ds.PropertyTypes[name] = "title"
 		case schema.MultiSelect != nil:
 			ds.PropertyTypes[name] = "multi_select"
-			ds.Options[name] = mergeOptions(ds.Options[name], schema.MultiSelect.Options)
+			ds.Options[name] = append([]notion.Option{}, schema.MultiSelect.Options...)
 		case schema.Select != nil:
 			ds.PropertyTypes[name] = "select"
-			ds.Options[name] = mergeOptions(ds.Options[name], schema.Select.Options)
+			ds.Options[name] = append([]notion.Option{}, schema.Select.Options...)
 		case schema.Number != nil:
 			ds.PropertyTypes[name] = "number"
 		case schema.Date != nil:
@@ -216,21 +217,6 @@ func (g *Gateway) UpdateDataSourceSchema(ctx context.Context, id string, propert
 		}
 	}
 	return nil
-}
-
-func mergeOptions(existing, added []notion.Option) []notion.Option {
-	out := append([]notion.Option{}, existing...)
-	seen := map[string]bool{}
-	for _, o := range out {
-		seen[o.Name] = true
-	}
-	for _, o := range added {
-		if !seen[o.Name] {
-			out = append(out, o)
-			seen[o.Name] = true
-		}
-	}
-	return out
 }
 
 // QueryDataSource filters, sorts and paginates pages.
@@ -485,12 +471,18 @@ func (g *Gateway) AppendChildren(ctx context.Context, blockID string, children [
 	return &notion.ChildrenResponse{Results: assigned}, nil
 }
 
-// DeleteBlock removes one child.
+// DeleteBlock removes one child, or moves a page to the fake trash. Notion
+// exposes pages as blocks, so the purge path uses the same endpoint.
 func (g *Gateway) DeleteBlock(ctx context.Context, blockID string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err := g.note("DeleteBlock"); err != nil {
 		return err
+	}
+	if page, ok := g.Pages[blockID]; ok {
+		page.InTrash = true
+		delete(g.Children, blockID)
+		return nil
 	}
 	for parent, blocks := range g.Children {
 		for i, b := range blocks {

@@ -47,7 +47,31 @@ func setMemoTags(ctx context.Context, tx *sql.Tx, memoID string, names []string)
 			return err
 		}
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM memo_tags)`)
+	rows, err := tx.QueryContext(ctx, `SELECT name FROM tags WHERE id NOT IN (SELECT tag_id FROM memo_tags)`)
+	if err != nil {
+		return err
+	}
+	var orphans []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		orphans = append(orphans, name)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// Removing the last memo reference retires the tag just like an explicit
+	// delete does, so its Notion option is cleaned up on the next push.
+	for _, name := range orphans {
+		if err := markTagOptionDeleted(ctx, tx, name); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM memo_tags)`)
 	return err
 }
 
@@ -134,6 +158,9 @@ func (s *Store) RenameTag(ctx context.Context, id, newName string) (*domain.Tag,
 			}
 			return err
 		}
+		if err := markTagOptionDeleted(ctx, tx, tag.Name); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE tags SET name=?, normalized_name=? WHERE id=?`, clean, norm, id); err != nil {
 			if isUniqueViolation(err) {
 				return fmt.Errorf("a tag named %q already exists", clean)
@@ -163,6 +190,13 @@ func (s *Store) MergeTags(ctx context.Context, sourceID, targetID string) error 
 		if n != 2 {
 			return domain.ErrNotFound
 		}
+		var sourceName string
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM tags WHERE id=?`, sourceID).Scan(&sourceName); err != nil {
+			return err
+		}
+		if err := markTagOptionDeleted(ctx, tx, sourceName); err != nil {
+			return err
+		}
 		affected, err := memoIDsForTags(ctx, tx, sourceID, targetID)
 		if err != nil {
 			return err
@@ -189,6 +223,16 @@ func (s *Store) MergeTags(ctx context.Context, sourceID, targetID string) error 
 // DeleteTag removes a tag from every memo without touching bodies.
 func (s *Store) DeleteTag(ctx context.Context, id string) error {
 	return withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var name string
+		err := tx.QueryRowContext(ctx, `SELECT name FROM tags WHERE id=?`, id).Scan(&name)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if name != "" {
+			if err := markTagOptionDeleted(ctx, tx, name); err != nil {
+				return err
+			}
+		}
 		affected, err := memoIDsForTags(ctx, tx, id)
 		if err != nil {
 			return err
@@ -206,6 +250,110 @@ func (s *Store) DeleteTag(ctx context.Context, id string) error {
 		}
 		return nil
 	})
+}
+
+// PendingTagOptionDelete is a tag name removed locally whose matching Notion
+// multi-select option still has to be pruned from the data source schema.
+type PendingTagOptionDelete struct {
+	Name      string
+	CreatedAt time.Time
+}
+
+// markTagOptionDeleted records a removed tag name so the next push can drop the
+// matching option from Notion. Re-creating the tag clears the row through the
+// schema trigger, because the option is wanted again.
+func markTagOptionDeleted(ctx context.Context, tx *sql.Tx, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO pending_tag_option_deletes (name, created_at) VALUES (?,?)`,
+		name, toMS(time.Now().UTC()))
+	return err
+}
+
+// PendingTagOptionDeletes lists removed tag names waiting for schema cleanup.
+func (s *Store) PendingTagOptionDeletes(ctx context.Context) ([]PendingTagOptionDelete, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name, created_at FROM pending_tag_option_deletes ORDER BY created_at, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingTagOptionDelete
+	for rows.Next() {
+		var item PendingTagOptionDelete
+		var created int64
+		if err := rows.Scan(&item.Name, &created); err != nil {
+			return nil, err
+		}
+		item.CreatedAt = fromMS(created)
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// ClearTagOptionDelete drops one pending row after the matching option is gone.
+// The timestamp keeps a concurrent re-delete of the same name pending.
+func (s *Store) ClearTagOptionDelete(ctx context.Context, name string, createdAt time.Time) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM pending_tag_option_deletes WHERE name=? AND created_at=?`,
+		name, toMS(createdAt))
+	return err
+}
+
+// EnqueueMemosWithTagsNotIn queues present memos carrying a tag whose name is
+// not in names. It runs after options were freed so tags that were skipped at
+// the multi-select ceiling get another chance to project.
+func (s *Store) EnqueueMemosWithTagsNotIn(ctx context.Context, names []string) (int, error) {
+	now := time.Now().UTC()
+	queued := 0
+	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		query := `SELECT DISTINCT m.id, m.revision FROM memos m
+			JOIN memo_tags mt ON mt.memo_id=m.id
+			JOIN tags t ON t.id=mt.tag_id
+			WHERE m.deleted_at IS NULL`
+		args := make([]any, 0, len(names))
+		if len(names) > 0 {
+			query += ` AND t.name NOT IN (` + strings.TrimSuffix(strings.Repeat("?,", len(names)), ",") + `)`
+			for _, name := range names {
+				args = append(args, name)
+			}
+		}
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		type target struct {
+			id       string
+			revision int64
+		}
+		var targets []target
+		for rows.Next() {
+			var t target
+			if err := rows.Scan(&t.id, &t.revision); err != nil {
+				rows.Close()
+				return err
+			}
+			targets = append(targets, t)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, t := range targets {
+			res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO outbox
+				(memo_id, op, revision, attempts, next_attempt_at, last_error, created_at)
+				VALUES (?,?,?,0,?,'',?)`,
+				t.id, string(domain.OutboxUpsert), t.revision, toMS(now), toMS(now))
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				queued++
+			}
+		}
+		return nil
+	})
+	return queued, err
 }
 
 func memoIDsForTags(ctx context.Context, tx *sql.Tx, tagIDs ...string) ([]string, error) {

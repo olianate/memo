@@ -224,6 +224,8 @@ export interface SettingsDTO {
     "immediate_eviction": boolean;
     "sync_enabled": boolean;
     "sync_paused": boolean;
+    "sync_proxy_mode": string;
+    "sync_proxy_url": string;
     "notion_connected": boolean;
     "workspace_name": string;
     "workspace_file_limit": number;

@@ -12,6 +12,7 @@ third_party/wails/internal/commands/build_assets/android/.gradle/
 frontend/node_modules/
 
 # Local workspace and agent files (never commit)
+artifacts/
 .scratch/
 probes/
 prototype/

@@ -4,12 +4,12 @@ import type { StatsBackend } from "../backend";
 import { currentMonth, formatMonth, humanBytes } from "../lib/format";
 import { Heatmap } from "./common";
 import { RefreshIcon } from "./Icons";
+import { TagCloud } from "./TagCloud";
 
 const compositionLabels: Record<string, string> = {
   paragraph: "段落",
   heading: "标题",
   list: "列表",
-  todo: "待办",
   quote: "引用",
   code: "代码",
   attachment: "附件",
@@ -19,7 +19,6 @@ const compositionColors: Record<string, string> = {
   paragraph: "#8a3a2e",
   heading: "#3d6650",
   list: "#8c6420",
-  todo: "#b07a2a",
   quote: "#6f6655",
   code: "#948b7b",
   attachment: "#9c352b",
@@ -28,10 +27,12 @@ const compositionColors: Record<string, string> = {
 export function StatsPage({
   backend,
   onError,
+  onTag,
   initialMonth,
 }: {
   backend: StatsBackend;
   onError: (message: string) => void;
+  onTag: (name: string) => void;
   initialMonth?: string;
 }) {
   const [month, setMonth] = useState(initialMonth || currentMonth());
@@ -84,8 +85,6 @@ export function StatsPage({
   const maxHour = Math.max(1, ...data.hours.map((h) => h.count));
   const maxTag = Math.max(1, ...data.top_tags.map((t) => t.count));
   const maxBucket = Math.max(1, ...data.word_buckets.map((b) => b.count));
-  const tags = Array.from(new Set(data.co_occurrence.flatMap((c) => [c.a, c.b]))).slice(0, 8);
-  const pairMap = new Map(data.co_occurrence.map((c) => [`${c.a}|${c.b}`, c.count]));
   const empty = data.totals.notes === 0;
 
   return (
@@ -210,63 +209,15 @@ export function StatsPage({
           </div>
         </section>
 
-        <section className="stat-card">
+        <section className="stat-card tag-cloud-card">
           <div className="stat-card-head">
-            <h3>标签 Top</h3>
-            <span>v1 标签是扁平的</span>
+            <h3>词云图</h3>
+            <span>字号随使用频率变化</span>
           </div>
-          <div className="bucket-list">
-            {data.top_tags.slice(0, 8).map((tag) => (
-              <div className="bucket-row" key={tag.id ?? tag.name}>
-                <span>#{tag.name}</span>
-                <div className="bucket-track">
-                  <i style={{ width: `${(tag.count / maxTag) * 100}%` }} />
-                </div>
-                <em>{tag.count}</em>
-              </div>
-            ))}
-            {data.top_tags.length === 0 && <div className="muted">这个月还没有标签。</div>}
-          </div>
-        </section>
-
-        <section className="stat-card">
-          <div className="stat-card-head">
-            <h3>标签共现</h3>
-            <span>同一条笔记中出现</span>
-          </div>
-          {tags.length > 0 ? (
-            <div className="co-occurrence" style={{ gridTemplateColumns: `80px repeat(${tags.length}, 1fr)` }}>
-              <span />
-              {tags.map((tag) => (
-                <span className="co-head" key={tag} title={tag}>
-                  {tag.slice(0, 4)}
-                </span>
-              ))}
-              {tags.map((row) => (
-                <div className="co-row" key={row} style={{ display: "contents" }}>
-                  <span className="co-label" title={row}>
-                    {row.slice(0, 5)}
-                  </span>
-                  {tags.map((col) => {
-                    if (row === col) return <span className="co-cell is-self" key={col} />;
-                    const key = row < col ? `${row}|${col}` : `${col}|${row}`;
-                    const count = pairMap.get(key) ?? 0;
-                    return (
-                      <span
-                        key={col}
-                        className={`co-cell ${count > 0 ? "has-value" : ""}`}
-                        style={{ opacity: count === 0 ? 0.25 : Math.min(1, 0.35 + count / 5) }}
-                        title={`${row} + ${col} · ${count}`}
-                      >
-                        {count || ""}
-                      </span>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+          {data.top_tags.length > 0 ? (
+            <TagCloud tags={data.top_tags} maxTag={maxTag} onTag={onTag} />
           ) : (
-            <div className="muted">还没有足够的标签形成共现。</div>
+            <div className="muted">这个月还没有可以组成词云图的标签。</div>
           )}
         </section>
 
@@ -293,15 +244,6 @@ export function StatsPage({
 
         <section className="stat-card">
           <div className="stat-card-head">
-            <h3>待办完成</h3>
-            <span>{data.todos.done} / {data.todos.total}</span>
-          </div>
-          <div className="progress large">
-            <i style={{ width: `${data.todos.total ? (data.todos.done / data.todos.total) * 100 : 0}%` }} />
-          </div>
-          <p className="muted">{data.todos.total === 0 ? "这个月没有待办。" : `完成率 ${Math.round((data.todos.done / data.todos.total) * 100)}%`}</p>
-
-          <div className="stat-card-head spaced">
             <h3>附件</h3>
             <span>{humanBytes(data.attachments.bytes)}</span>
           </div>

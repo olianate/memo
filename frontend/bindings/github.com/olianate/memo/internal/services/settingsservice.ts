@@ -139,6 +139,14 @@ export function SetSubmitOnEnter(enabled: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetSyncProxy validates and stores the proxy used by Notion sync. A manual
+ * address accepts http, https, socks5, and socks5h URLs.
+ */
+export function SetSyncProxy(mode: string, address: string): $CancellablePromise<void> {
+    return $Call.ByID(2070142518, mode, address);
+}
+
+/**
  * SetTheme persists light, dark, or system.
  */
 export function SetTheme(theme: string): $CancellablePromise<void> {

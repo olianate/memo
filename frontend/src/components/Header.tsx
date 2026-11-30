@@ -2,13 +2,14 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Counts, DayCount, SyncStatus, Tag, ViewId } from "../types";
 import { relativeTime } from "../lib/format";
-import { Heatmap } from "./common";
 import {
   CloudIcon,
   CloseIcon,
+  MoonIcon,
   PanelLeftIcon,
-  SearchIcon,
   RefreshIcon,
+  SearchIcon,
+  SunIcon,
 } from "./Icons";
 
 export function Topbar({
@@ -18,8 +19,10 @@ export function Topbar({
   title,
   subtitle,
   sidebarOpen,
+  theme,
   onToggleSidebar,
   onToggleSync,
+  onToggleTheme,
   right,
 }: {
   query: string;
@@ -28,8 +31,10 @@ export function Topbar({
   title: string;
   subtitle?: string;
   sidebarOpen: boolean;
+  theme: "light" | "dark" | "system";
   onToggleSidebar: () => void;
   onToggleSync: () => void;
+  onToggleTheme: () => void;
   right?: ReactNode;
 }) {
   const state = sync?.state ?? "idle";
@@ -47,7 +52,9 @@ export function Topbar({
               ? "同步已暂停"
               : state === "error"
                 ? "同步错误"
-                : `已同步 · ${relativeTime(sync.last_success)}`;
+                : sync.last_success
+                  ? `已同步 · ${relativeTime(sync.last_success)}`
+                  : "已同步";
   const action = !sync
     ? "同步未就绪"
     : !sync.configured
@@ -58,6 +65,8 @@ export function Topbar({
           ? "点击恢复同步"
           : "点击暂停同步";
   const searchRef = useRef<HTMLInputElement>(null);
+  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
   return (
     <header className="topbar">
       <div className="topbar-brand">
@@ -70,16 +79,9 @@ export function Topbar({
           aria-expanded={sidebarOpen}
           aria-controls="app-sidebar"
         >
-          <PanelLeftIcon size={17} />
+          <PanelLeftIcon size={18} />
         </button>
-        {!sidebarOpen && (
-          <>
-            <span className="topbar-brand-mark" aria-hidden="true">
-              m
-            </span>
-            <span className="topbar-brand-name">memo</span>
-          </>
-        )}
+        {!sidebarOpen && <span className="topbar-brand-mark" aria-hidden="true">m</span>}
         <span className="topbar-title">
           {title}
           {subtitle && <span>{subtitle}</span>}
@@ -88,15 +90,15 @@ export function Topbar({
 
       <div className="topbar-tools">
         <div className="search-box" onClick={() => searchRef.current?.focus()}>
-          <SearchIcon size={14} />
+          <SearchIcon size={17} />
           <input
             ref={searchRef}
             value={query}
-            onChange={(e) => onQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape" && query) onQuery("");
+            onChange={(event) => onQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && query) onQuery("");
             }}
-            placeholder="搜索"
+            placeholder="搜索 Memo、标签或内容"
             aria-label="搜索笔记"
             spellCheck={false}
           />
@@ -106,16 +108,16 @@ export function Topbar({
               className="search-clear"
               aria-label="清空搜索"
               title="清空搜索"
-              onClick={(e) => {
-                e.stopPropagation();
+              onClick={(event) => {
+                event.stopPropagation();
                 onQuery("");
                 searchRef.current?.focus();
               }}
             >
-              <CloseIcon size={13} />
+              <CloseIcon size={14} />
             </button>
           ) : (
-            <kbd>Ctrl K</kbd>
+            <kbd>{isMac ? "⌘ K" : "Ctrl K"}</kbd>
           )}
         </div>
       </div>
@@ -124,12 +126,22 @@ export function Topbar({
         {right}
         <button
           type="button"
+          className="wb-theme-toggle"
+          onClick={onToggleTheme}
+          aria-label="切换主题"
+          title="切换主题"
+        >
+          {theme === "dark" ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+          <span>{theme === "dark" ? "浅色" : "深色"}</span>
+        </button>
+        <button
+          type="button"
           className={`sync-chip is-${state}`}
           onClick={onToggleSync}
           title={sync?.last_error || action}
           aria-label={action}
         >
-          <CloudIcon size={14} />
+          {state === "syncing" ? <RefreshIcon size={15} /> : <CloudIcon size={15} />}
           <span>{label}</span>
           {sync && sync.enabled && sync.pending > 0 && <em>{sync.pending} 待同步</em>}
         </button>
@@ -152,7 +164,7 @@ export function ViewHeader({
   return (
     <div className="view-header">
       <div>
-        <h2>{title}</h2>
+        <h1>{title}</h1>
         {subtitle && <p>{subtitle}</p>}
       </div>
       <div className="view-actions">
@@ -167,13 +179,12 @@ export function ViewHeader({
   );
 }
 
-const weekdayEn = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 const weekdayCn = ["日", "一", "二", "三", "四", "五", "六"];
 const filters: { id: ViewId; label: string }[] = [
   { id: "all", label: "全部" },
   { id: "local", label: "仅本地" },
-  { id: "synced", label: "已同步" },
-  { id: "attachments", label: "有附件" },
+  { id: "synced", label: "已归档" },
+  { id: "attachments", label: "含附件" },
   { id: "untagged", label: "无标签" },
 ];
 
@@ -183,19 +194,18 @@ function localIso(date: Date): string {
 
 function dayCounts(heatmap: DayCount[]): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const day of heatmap) {
-    counts.set(day.date, (counts.get(day.date) ?? 0) + day.count);
-  }
+  for (const day of heatmap) counts.set(day.date, (counts.get(day.date) ?? 0) + day.count);
   return counts;
 }
 
 export function JournalMasthead({
-  view,
   title,
+  subtitle,
   heatmap,
 }: {
   view: ViewId;
   title: string;
+  subtitle?: string;
   heatmap: DayCount[];
 }) {
   const now = new Date();
@@ -216,44 +226,23 @@ export function JournalMasthead({
     cursor.setDate(cursor.getDate() - 1);
   }
 
-  const dateView = view !== "tag" && view !== "trash";
-
   return (
     <div className="masthead">
       <div className="mast-top">
-          <div className="mast-lead">
-            <div className="mast-dow">
-              {weekdayEn[now.getDay()]} · {now.getFullYear()}
-            </div>
-            <h1>
-              {dateView ? (
-                <>
-                  {now.getMonth() + 1}月{now.getDate()}日 <em>星期{weekdayCn[now.getDay()]}</em>
-                </>
-              ) : (
-                title
-              )}
-            </h1>
-            <div className="mast-stats">
-              <span>
-                今天 <b>{todayCount}</b> 条
-              </span>
-              <span className="sep" aria-hidden="true">/</span>
-              <span>
-                本周 <b>{weekCount}</b> 条
-              </span>
-              <span className="sep" aria-hidden="true">/</span>
-              <span>
-                连续记录 <b>{streak}</b> 天
-              </span>
-            </div>
-          </div>
-          <div className="mast-heat">
-            <Heatmap days={heatmap} weeks={18} compact />
-            <small>最近 18 周</small>
+        <div className="mast-lead">
+          <div className="mast-dow">{now.getFullYear()}年{now.getMonth() + 1}月{now.getDate()}日 · 星期{weekdayCn[now.getDay()]}</div>
+          <h1>{title}</h1>
+          {subtitle && <p className="mast-subtitle">{subtitle}</p>}
+          <div className="mast-stats">
+            <span>今天 <b>{todayCount}</b> 条</span>
+            <span className="sep" aria-hidden="true">/</span>
+            <span>本周 <b>{weekCount}</b> 条</span>
+            <span className="sep" aria-hidden="true">/</span>
+            <span>连续记录 <b>{streak}</b> 天</span>
           </div>
         </div>
       </div>
+    </div>
   );
 }
 
@@ -283,14 +272,14 @@ export function JournalFilters({
     <div className="journal-filters">
       <div className="filters-row" aria-label="筛选">
         {filters.map((filter) => {
-          const active = activeView === filter.id && !activeTag;
+          const isActive = activeView === filter.id && !activeTag;
           return (
             <button
               type="button"
               key={filter.id}
-              className={`filter-text ${active ? "is-active" : ""}`}
+              className={`filter-text ${isActive ? "is-active" : ""}`}
               onClick={() => onView(filter.id)}
-              aria-current={active ? "page" : undefined}
+              aria-current={isActive ? "page" : undefined}
             >
               {filter.label}
               {filter.id === "all" && <em>{counts.notes}</em>}
@@ -313,12 +302,7 @@ export function JournalFilters({
           </button>
         ))}
         {hiddenTags > 0 && (
-          <button
-            type="button"
-            className="tag-more"
-            onClick={() => setAllTags(true)}
-            aria-expanded={false}
-          >
+          <button type="button" className="tag-more" onClick={() => setAllTags(true)} aria-expanded={allTags}>
             更多 {hiddenTags}
           </button>
         )}

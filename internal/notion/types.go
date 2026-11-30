@@ -36,6 +36,11 @@ const (
 	StatusDeleted = "deleted"
 )
 
+// MaxMultiSelectOptions is Notion's ceiling for the options on a select or
+// multi-select property. A page write naming a new option also creates that
+// option, so page values must respect the same ceiling as the schema.
+const MaxMultiSelectOptions = 100
+
 // Gateway is the port the sync service depends on. Tests use a fake.
 type Gateway interface {
 	Me(ctx context.Context) (*User, error)

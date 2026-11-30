@@ -63,7 +63,7 @@ func newEnv(t *testing.T) *env {
 		outbox:  &fakeOutbox{},
 	}
 	e.link = archive.New(e.cfg, e.secrets, e.outbox,
-		func(string) notion.Gateway { return e.gateway },
+		func(string) (notion.Gateway, error) { return e.gateway, nil },
 		func() { e.wakes++ },
 		func() { e.changes++ },
 		func(level, event, _ string) { e.logs = append(e.logs, level+" "+event) },

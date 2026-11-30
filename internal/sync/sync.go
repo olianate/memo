@@ -60,7 +60,7 @@ type Service struct {
 
 	clock          func() time.Time
 	rand           *rand.Rand
-	gatewayFactory func(token string) notion.Gateway
+	gatewayFactory func(token string) (notion.Gateway, error)
 
 	opMu          sync.Mutex
 	mu            sync.Mutex
@@ -78,19 +78,23 @@ type Service struct {
 
 // New builds a sync service.
 func New(st *store.Store, cfg *config.Store, secrets Secrets, importer AttachmentImporter) *Service {
-	return &Service{
+	s := &Service{
 		store:    st,
 		cfg:      cfg,
 		secrets:  secrets,
 		importer: importer,
 		clock:    time.Now,
 		rand:     rand.New(rand.NewSource(time.Now().UnixNano())),
-		gatewayFactory: func(token string) notion.Gateway {
-			return notion.NewClient(token)
-		},
-		stopCh: make(chan struct{}),
-		wakeCh: make(chan struct{}, 1),
+		stopCh:   make(chan struct{}),
+		wakeCh:   make(chan struct{}, 1),
 	}
+	s.gatewayFactory = func(token string) (notion.Gateway, error) {
+		ctx := context.Background()
+		return notion.NewClientWithProxy(token,
+			cfg.Get(ctx, config.KeySyncProxyMode),
+			cfg.Get(ctx, config.KeySyncProxyURL))
+	}
+	return s
 }
 
 // SetGateway injects a fake gateway (tests) or a prebuilt client.
@@ -323,7 +327,10 @@ func (s *Service) gatewayFor(ctx context.Context) (notion.Gateway, string, error
 	if err != nil || token == "" {
 		return nil, "", errors.New("notion token is missing from the keychain")
 	}
-	g = s.gatewayFactory(token)
+	g, err = s.gatewayFactory(token)
+	if err != nil {
+		return nil, "", err
+	}
 	return g, ds, nil
 }
 
