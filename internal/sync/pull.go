@@ -135,7 +135,7 @@ func (s *Service) fullScanFrom(ctx context.Context, g notion.Gateway, ds string,
 			resp, err := g.QueryDataSource(ctx, ds, notion.QueryRequest{
 				Filter: map[string]any{
 					"timestamp":    "created_time",
-					"created_time": map[string]any{"on_or_after": windowStart.UTC().Format(time.RFC3339)},
+					"created_time": map[string]any{"on_or_after": windowStart.UTC().Format(time.RFC3339Nano)},
 				},
 				Sorts:       []notion.Sort{{Timestamp: "created_time", Direction: "ascending"}},
 				PageSize:    100,
@@ -152,7 +152,9 @@ func (s *Service) fullScanFrom(ctx context.Context, g notion.Gateway, ds string,
 				if err := s.applyPage(ctx, g, p); err != nil {
 					return err
 				}
-				if created := notion.CreatedAtFromPage(p); created.After(maxCreated) {
+				// Window queries sort and filter on Notion's created_time, not the
+				// memo's custom Created property (which can be much older or newer).
+				if created := p.CreatedTime; created.After(maxCreated) {
 					maxCreated = created
 				}
 			}
@@ -168,11 +170,9 @@ func (s *Service) fullScanFrom(ctx context.Context, g notion.Gateway, ds string,
 		if !incomplete {
 			return nil
 		}
-		next := maxCreated
-		if !next.After(windowStart) {
-			next = windowStart.Add(time.Millisecond)
-		}
-		windowStart = next
+		// Move past the last returned timestamp. RFC3339Nano preserves the
+		// millisecond boundary instead of rounding it back to the same second.
+		windowStart = maxCreated.Add(time.Millisecond)
 	}
 	return errors.New("full scan exceeded 500 windows")
 }

@@ -437,6 +437,7 @@ export function SettingsPage({
                   断开连接
                 </button>
               </div>
+              <p className="muted">恢复全部会完整扫描归档，导入本地缺失的笔记，并恢复已清理的正文和附件。</p>
               {restore && (
                 <div className="result-line">
                   恢复：{restore.completed} / {restore.total} 成功{restore.failed > 0 ? `，${restore.failed} 失败` : ""}

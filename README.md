@@ -26,8 +26,10 @@
 
 [最新版 Releases](https://github.com/olianate/memo/releases/latest)
 
-- Windows x64：[MSI](https://github.com/olianate/memo/releases/latest/download/memo-windows-amd64.msi)（推荐） / [NSIS 安装包](https://github.com/olianate/memo/releases/latest/download/memo-windows-amd64-installer.exe)
-- macOS Intel / Apple Silicon：[Universal DMG](https://github.com/olianate/memo/releases/latest/download/memo-macos-universal.dmg)
+- Windows x64：`memo-v<版本>-windows-amd64.msi`（推荐） / `memo-v<版本>-windows-amd64-installer.exe`
+- macOS Intel / Apple Silicon：`memo-v<版本>-macos-universal.dmg`
+
+安装包文件名包含版本号；旧版应用自动更新所需的兼容别名也会随 Release 提供。
 
 安装包未签名：Windows 首次运行需 SmartScreen「仍要运行」，macOS 需右键 → 打开。Windows 需要 WebView2，macOS 需要 12+。
 

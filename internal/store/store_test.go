@@ -660,6 +660,33 @@ func TestSettingsAndDeviceState(t *testing.T) {
 	}
 }
 
+func TestWipeLocalDataResetsSyncCursorsAndKeepsDevice(t *testing.T) {
+	ctx := context.Background()
+	s := testStore(t)
+	if _, err := s.EnsureDevice(ctx, "device-1"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, set := range []func(context.Context, time.Time) error{s.SetLastPull, s.SetLastFullScan, s.SetLastTrashSweep} {
+		if err := set(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.WipeLocalData(ctx); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.DeviceState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.DeviceID != "device-1" {
+		t.Fatalf("device identity changed: %+v", state)
+	}
+	if state.LastPullAt != nil || state.LastFullScanAt != nil || state.LastTrashSweep != nil {
+		t.Fatalf("stale cursors survived local wipe: %+v", state)
+	}
+}
+
 func TestCounts(t *testing.T) {
 	ctx := context.Background()
 	s := testStore(t)

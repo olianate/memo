@@ -180,6 +180,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
+          $prefix = "memo-v$($env:VERSION)"
+          Copy-Item bin/memo-amd64-installer.exe "dist/$prefix-windows-amd64-installer.exe"
+          Copy-Item bin/memo-windows-amd64.msi "dist/$prefix-windows-amd64.msi"
+          # Older app builds only recognise these stable names. Keep them as
+          # aliases until every supported updater understands versioned assets.
           Copy-Item bin/memo-amd64-installer.exe dist/memo-windows-amd64-installer.exe
           Copy-Item bin/memo-windows-amd64.msi dist/memo-windows-amd64.msi
 
@@ -265,6 +270,8 @@ jobs:
             ls -la bin >&2
             exit 1
           fi
+          cp "$dmg" "dist/memo-v${VERSION}-macos-universal.dmg"
+          # Compatibility alias for app builds released before versioned assets.
           cp "$dmg" dist/memo-macos-universal.dmg
 
       - uses: actions/upload-artifact@v4
@@ -292,7 +299,9 @@ jobs:
         working-directory: artifacts
         run: |
           ls -lh
-          sha256sum * > SHA256SUMS.txt
+          sha256sum memo-* > "memo-v${VERSION}-SHA256SUMS.txt"
+          # The existing updater looks up this stable checksum filename.
+          cp "memo-v${VERSION}-SHA256SUMS.txt" SHA256SUMS.txt
 
       - name: Compose release notes
         run: |
@@ -307,12 +316,13 @@ jobs:
             printf 'memo v%s — 本地优先的桌面速记，可选归档到 Notion。\n\n' "$VERSION"
             cat "$notes"
             printf '\n**Windows**\n'
-            printf '%s\n' '- `memo-windows-amd64.msi`：推荐，按用户安装，无需管理员权限。'
-            printf '%s\n' '- `memo-windows-amd64-installer.exe`：NSIS 安装包，同样按用户安装。'
+            printf '%s\n' "- \`memo-v${VERSION}-windows-amd64.msi\`：推荐，按用户安装，无需管理员权限。"
+            printf '%s\n' "- \`memo-v${VERSION}-windows-amd64-installer.exe\`：NSIS 安装包，同样按用户安装。"
             printf '\n**macOS**（Intel + Apple Silicon 通用）\n'
-            printf '%s\n' '- `memo-macos-universal.dmg`'
-            printf '\n安装包未签名、未公证。Windows SmartScreen 可能需要“更多信息 → 仍要运行”；macOS 首次打开请右键 → 打开。\n\n'
-            printf '校验下载：`SHA256SUMS.txt`。\n'
+            printf '%s\n' "- \`memo-v${VERSION}-macos-universal.dmg\`"
+            printf '\n同时提供不带版本号的兼容别名，供旧版应用自动更新使用；手动下载请选择带版本号的安装包。\n\n'
+            printf '安装包未签名、未公证。Windows SmartScreen 可能需要“更多信息 → 仍要运行”；macOS 首次打开请右键 → 打开。\n\n'
+            printf '校验下载：`memo-v%s-SHA256SUMS.txt`（兼容别名为 `SHA256SUMS.txt`）。\n' "$VERSION"
           } > "$out"
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
 

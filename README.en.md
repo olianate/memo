@@ -26,8 +26,10 @@ English | [简体中文](README.md)
 
 [Latest release](https://github.com/olianate/memo/releases/latest)
 
-- Windows x64: [MSI](https://github.com/olianate/memo/releases/latest/download/memo-windows-amd64.msi) (recommended) / [NSIS installer](https://github.com/olianate/memo/releases/latest/download/memo-windows-amd64-installer.exe)
-- macOS Intel / Apple Silicon: [Universal DMG](https://github.com/olianate/memo/releases/latest/download/memo-macos-universal.dmg)
+- Windows x64: `memo-v<version>-windows-amd64.msi` (recommended) / `memo-v<version>-windows-amd64-installer.exe`
+- macOS Intel / Apple Silicon: `memo-v<version>-macos-universal.dmg`
+
+Installer filenames include the version. Compatibility aliases for older in-app updaters are also included in each release.
 
 Builds are unsigned: on first launch use SmartScreen "More info → Run anyway" on Windows, or right-click → Open on macOS. Windows needs WebView2; macOS needs 12+.
 

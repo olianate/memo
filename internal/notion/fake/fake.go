@@ -25,13 +25,14 @@ type Gateway struct {
 	Downloads   map[string][]byte
 	Users       map[string]*notion.User
 
-	NextPage     int
-	NextUpload   int
-	NextBlock    int
-	Calls        []string
-	OnCall       func(method string) error
-	QueryCount   int
-	IncompleteAt int // when set, the Nth query returns the 10k truncation shape
+	NextPage           int
+	NextUpload         int
+	NextBlock          int
+	Calls              []string
+	OnCall             func(method string) error
+	QueryCount         int
+	IncompleteAt       int // when set, the Nth query returns the 10k truncation shape
+	IncompletePageSize int // optionally limits the rows returned by that truncated query
 
 	LastCreatePage notion.Page
 }
@@ -258,6 +259,9 @@ func (g *Gateway) QueryDataSource(ctx context.Context, id string, req notion.Que
 	})
 
 	if g.IncompleteAt > 0 && g.QueryCount == g.IncompleteAt {
+		if g.IncompletePageSize > 0 && len(rows) > g.IncompletePageSize {
+			rows = rows[:g.IncompletePageSize]
+		}
 		return &notion.QueryResponse{
 			Results:       rows,
 			HasMore:       false,

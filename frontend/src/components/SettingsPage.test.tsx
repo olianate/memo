@@ -12,7 +12,7 @@ function updateInfo(overrides: Partial<UpdateInfo> = {}): UpdateInfo {
     notes: "## 更新内容\n- 新增自动更新",
     published_at: new Date().toISOString(),
     release_url: "https://github.com/olianate/memo/releases/tag/v1.2.0",
-    asset_name: "memo-windows-amd64.msi",
+    asset_name: "memo-v1.2.0-windows-amd64.msi",
     asset_size: 8_000_000,
     can_install: true,
     checked_at: new Date().toISOString(),
