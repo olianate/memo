@@ -37,6 +37,7 @@ export interface Dashboard {
     "month": string;
     "totals": Totals;
     "daily": Day[] | null;
+    "months": Day[] | null;
     "year": Day[] | null;
     "composition": Composition[] | null;
     "word_buckets": Bucket[] | null;

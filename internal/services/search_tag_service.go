@@ -117,7 +117,8 @@ type StatsService struct{ stats *stats.Service }
 // NewStatsService builds the dashboard boundary.
 func NewStatsService(s *stats.Service) *StatsService { return &StatsService{stats: s} }
 
-// Dashboard computes the selected month's dashboard from local data only.
+// Dashboard computes dashboard statistics from local data only. Pass "all"
+// to aggregate every memo instead of a single month.
 func (s *StatsService) Dashboard(month string) (*stats.Dashboard, error) {
 	return s.stats.Dashboard(context.Background(), month, time.Now())
 }

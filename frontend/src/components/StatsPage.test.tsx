@@ -10,12 +10,18 @@ function backendWith(data: ReturnType<typeof dashboard>): Backend {
 }
 
 describe("StatsPage", () => {
-  it("renders the metadata-driven totals and charts", async () => {
+  it("renders all-time metadata-driven totals and charts", async () => {
     const onTag = vi.fn();
-    render(<StatsPage backend={backendWith(dashboard())} onError={() => {}} onTag={onTag} />);
+    const spy = vi.fn(async () => dashboard());
+    render(
+      <StatsPage backend={{ ...demoBackend, dashboard: spy }} onError={() => {}} onTag={onTag} />,
+    );
     expect(await screen.findByText("记录统计")).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledWith("all");
     expect(screen.getByText("120")).toBeInTheDocument();
-    expect(screen.getByText("每日记录")).toBeInTheDocument();
+    expect(screen.getByText(/全部时间 · 共 3 条/)).toBeInTheDocument();
+    expect(screen.getByText("每月记录")).toBeInTheDocument();
+    expect(screen.getByLabelText("2026-01-01，0 条笔记")).toBeEnabled();
     expect(screen.getByText("内容构成")).toBeInTheDocument();
     expect(screen.getByText(/共 8 块/)).toBeInTheDocument();
     expect(screen.queryByText("待办完成")).not.toBeInTheDocument();
@@ -29,14 +35,15 @@ describe("StatsPage", () => {
     expect(screen.getByText("同步与存储健康")).toBeInTheDocument();
   });
 
-  it("shows a zero state for an empty month", async () => {
+  it("shows a zero state when there are no memos", async () => {
     const empty = dashboard({
       totals: { notes: 0, words: 0, tags: 0, attachments: 0, active_days: 0 },
       top_tags: [],
       daily: [],
+      months: [],
     });
     render(<StatsPage backend={backendWith(empty)} onError={() => {}} onTag={() => {}} />);
-    expect(await screen.findByText(/这个月还没有记录/)).toBeInTheDocument();
-    expect(screen.getByText("这个月还没有可以组成词云图的标签。")).toBeInTheDocument();
+    expect(await screen.findByText(/还没有记录/)).toBeInTheDocument();
+    expect(screen.getByText("还没有可以组成词云图的标签。")).toBeInTheDocument();
   });
 });

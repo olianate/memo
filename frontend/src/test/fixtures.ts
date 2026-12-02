@@ -26,7 +26,15 @@ export function dashboard(overrides: Partial<Dashboard> = {}): Dashboard {
       { date: `${month}-01`, count: 1 },
       { date: `${month}-02`, count: 2 },
     ],
-    year: Array.from({ length: 365 }, (_, i) => ({ date: `2026-01-${String((i % 28) + 1).padStart(2, "0")}`, count: i % 3 })),
+    months: [
+      { date: "2026-10", count: 1 },
+      { date: "2026-11", count: 2 },
+    ],
+    year: Array.from({ length: 365 }, (_, i) => {
+      const d = new Date(2026, 0, 1 + i);
+      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      return { date, count: i % 3 };
+    }),
     composition: [
       { type: "paragraph", count: 4 },
       { type: "heading", count: 1 },

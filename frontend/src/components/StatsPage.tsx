@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Dashboard } from "../types";
 import type { StatsBackend } from "../backend";
-import { currentMonth, formatMonth, humanBytes } from "../lib/format";
+import { formatMonth, humanBytes } from "../lib/format";
 import { Heatmap } from "./common";
 import { RefreshIcon } from "./Icons";
 import { TagCloud } from "./TagCloud";
@@ -28,23 +28,20 @@ export function StatsPage({
   backend,
   onError,
   onTag,
-  initialMonth,
 }: {
   backend: StatsBackend;
   onError: (message: string) => void;
   onTag: (name: string) => void;
-  initialMonth?: string;
 }) {
-  const [month, setMonth] = useState(initialMonth || currentMonth());
   const [data, setData] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = async (value: string) => {
+  const load = async () => {
     setLoading(true);
     setError("");
     try {
-      setData(await backend.dashboard(value));
+      setData(await backend.dashboard("all"));
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       setError(message);
@@ -55,9 +52,9 @@ export function StatsPage({
   };
 
   useEffect(() => {
-    void load(month);
+    void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month]);
+  }, []);
 
   if (loading && !data) {
     return (
@@ -81,7 +78,7 @@ export function StatsPage({
       return `${compositionColors[c.type] ?? "#9a9080"} ${start}deg ${angle}deg`;
     })
     .join(", ");
-  const maxDaily = Math.max(1, ...data.daily.map((d) => d.count));
+  const maxDaily = Math.max(1, ...data.months.map((d) => d.count));
   const maxHour = Math.max(1, ...data.hours.map((h) => h.count));
   const maxTag = Math.max(1, ...data.top_tags.map((t) => t.count));
   const maxBucket = Math.max(1, ...data.word_buckets.map((b) => b.count));
@@ -92,27 +89,21 @@ export function StatsPage({
       <div className="stats-head">
         <div className="review-lead">
           <div className="review-kicker">
-            <span>记录统计</span> · {formatMonth(month)}
+            <span>记录统计</span> · 全部时间
           </div>
           <h2 className="review-title">
-            这个月，你写下了 <em>{data.totals.notes}</em> 条，其中 <em>{data.totals.active_days}</em> 天没有缺席。
+            到目前为止，你写下了 <em>{data.totals.notes}</em> 条，分布在 <em>{data.totals.active_days}</em> 天里。
           </h2>
           <p>统计来自本地 SQLite，不上传。即使正文被清理，元数据仍然计入。</p>
         </div>
         <div className="stats-controls">
-          <input
-            type="month"
-            value={month}
-            aria-label="选择月份"
-            onChange={(e) => setMonth(e.target.value || currentMonth())}
-          />
-          <button type="button" className="icon-button" onClick={() => void load(month)} aria-label="刷新统计">
+          <button type="button" className="icon-button" onClick={() => void load()} aria-label="刷新统计">
             <RefreshIcon size={16} />
           </button>
         </div>
       </div>
 
-      {empty && <div className="stats-empty">这个月还没有记录。换一个月份，或开始写第一条。</div>}
+      {empty && <div className="stats-empty">还没有记录，写下第一条后这里会显示统计。</div>}
 
       <div className="stat-totals">
         {[
@@ -131,22 +122,23 @@ export function StatsPage({
 
       <section className="stat-card">
         <div className="stat-card-head">
-          <h3>每日记录</h3>
-          <span>{formatMonth(month)} · 共 {data.totals.notes} 条</span>
+          <h3>每月记录</h3>
+          <span>全部时间 · 共 {data.totals.notes} 条</span>
         </div>
         <div className="bar-chart daily-chart">
-          {data.daily.map((day) => (
-            <div className="bar-column" key={day.date} title={`${day.date} · ${day.count} 条`}>
-              <span className="bar" style={{ height: `${(day.count / maxDaily) * 100}%` }} data-empty={day.count === 0} />
+          {data.months.map((item) => (
+            <div className="bar-column" key={item.date} title={`${formatMonth(item.date)} · ${item.count} 条`}>
+              <span className="bar" style={{ height: `${(item.count / maxDaily) * 100}%` }} data-empty={item.count === 0} />
             </div>
           ))}
         </div>
         <div className="bar-axis" aria-hidden="true">
-          {data.daily.map((day, index) =>
-            index === 0 || (index + 1) % 5 === 0 || index === data.daily.length - 1 ? (
-              <span key={day.date}>{Number(day.date.slice(-2))}</span>
-            ) : null,
-          )}
+          {data.months.map((item, index) => {
+            const firstOfYear = item.date.endsWith("-01");
+            return index === 0 || firstOfYear || index === data.months.length - 1 ? (
+              <span key={item.date}>{item.date}</span>
+            ) : null;
+          })}
         </div>
       </section>
 
@@ -217,7 +209,7 @@ export function StatsPage({
           {data.top_tags.length > 0 ? (
             <TagCloud tags={data.top_tags} maxTag={maxTag} onTag={onTag} />
           ) : (
-            <div className="muted">这个月还没有可以组成词云图的标签。</div>
+            <div className="muted">还没有可以组成词云图的标签。</div>
           )}
         </section>
 

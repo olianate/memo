@@ -98,7 +98,6 @@ export function Heatmap({
             title={`${day.date} · ${day.count} 条`}
             aria-label={`${day.date}，${day.count} 条笔记`}
             onClick={onSelect ? () => onSelect(day.date) : undefined}
-            disabled={!onSelect}
           />
         );
       })}

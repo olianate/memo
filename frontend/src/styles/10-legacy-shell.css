@@ -83,6 +83,10 @@
   background: var(--border);
 }
 
+button.heat-cell {
+  cursor: pointer;
+}
+
 .heat-cell.level-0,
 .heat-legend .level-0 {
   background: var(--border);
@@ -106,10 +110,6 @@
 .heat-cell.level-4,
 .heat-legend .level-4 {
   background: var(--accent);
-}
-
-.heat-cell:disabled {
-  opacity: 1;
 }
 
 .heat-cell.is-empty {

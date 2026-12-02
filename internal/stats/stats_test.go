@@ -119,6 +119,48 @@ func TestDashboardAggregates(t *testing.T) {
 	}
 }
 
+func TestDashboardAllTime(t *testing.T) {
+	ctx := context.Background()
+	svc, st := testStats(t)
+	sep := time.Date(2026, 9, 10, 9, 0, 0, 0, time.Local)
+	nov := time.Date(2026, 11, 4, 22, 0, 0, 0, time.Local)
+
+	if _, err := st.CreateMemo(ctx, store.MemoInput{
+		CreatedAt: sep,
+		Body:      "早先的记录",
+		Tags:      []string{"work"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateMemo(ctx, store.MemoInput{
+		CreatedAt: nov,
+		Body:      "> 最近引用",
+		Tags:      []string{"life"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := svc.Dashboard(ctx, AllTime, time.Date(2026, 12, 2, 12, 0, 0, 0, time.Local))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Month != AllTime {
+		t.Fatalf("month = %q", d.Month)
+	}
+	if d.Totals.Notes != 2 || d.Totals.ActiveDays != 2 || d.Totals.Tags != 2 {
+		t.Fatalf("totals = %+v", d.Totals)
+	}
+	if len(d.Daily) != 0 {
+		t.Fatalf("all-time daily points = %d", len(d.Daily))
+	}
+	if len(d.Months) != 4 || d.Months[0].Date != "2026-09" || d.Months[3].Date != "2026-12" {
+		t.Fatalf("months = %+v", d.Months)
+	}
+	if d.Months[0].Count != 1 || d.Months[1].Count != 0 || d.Months[2].Count != 1 || d.Months[3].Count != 0 {
+		t.Fatalf("month counts = %+v", d.Months)
+	}
+}
+
 func TestEmptyMonthZeroState(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := testStats(t)

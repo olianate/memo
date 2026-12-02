@@ -71,6 +71,7 @@ type Dashboard struct {
 	Month       string           `json:"month"`
 	Totals      Totals           `json:"totals"`
 	Daily       []Day            `json:"daily"`
+	Months      []Day            `json:"months"`
 	Year        []Day            `json:"year"`
 	Composition []Composition    `json:"composition"`
 	WordBuckets []Bucket         `json:"word_buckets"`
@@ -79,6 +80,9 @@ type Dashboard struct {
 	Attachments AttachmentStats  `json:"attachments"`
 	Health      Health           `json:"health"`
 }
+
+// AllTime can be passed as the month selector to aggregate every memo.
+const AllTime = "all"
 
 // MonthRange returns the local-month bounds for a YYYY-MM selector.
 func MonthRange(month string, now time.Time) (start, end time.Time, normalized string, err error) {
@@ -96,24 +100,37 @@ func MonthRange(month string, now time.Time) (start, end time.Time, normalized s
 	return start, end, start.Format("2006-01"), nil
 }
 
-// Dashboard computes the selected month plus the trailing year.
+// Dashboard computes the selected month plus the trailing year. Passing
+// AllTime aggregates every memo instead of a single month.
 func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*Dashboard, error) {
-	start, end, normalized, err := MonthRange(month, now)
-	if err != nil {
-		return nil, err
+	allTime := month == AllTime
+	var start, end time.Time
+	normalized := AllTime
+	if !allTime {
+		var err error
+		start, end, normalized, err = MonthRange(month, now)
+		if err != nil {
+			return nil, err
+		}
 	}
-	d := &Dashboard{Month: normalized, Daily: []Day{}, Year: []Day{}, TopTags: []store.TagCount{},
+	d := &Dashboard{Month: normalized, Daily: []Day{}, Months: []Day{}, Year: []Day{}, TopTags: []store.TagCount{},
 		Composition: []Composition{}, WordBuckets: []Bucket{}}
 
-	// Month memos.
+	// Memos in scope: the selected month, or every memo for AllTime.
 	type memoRow struct {
 		id         string
 		createdAt  time.Time
 		blockStats string
 	}
 	var memos []memoRow
-	rows, err := s.store.DB().QueryContext(ctx, `SELECT id, created_at, block_stats FROM memos
-		WHERE deleted_at IS NULL AND created_at>=? AND created_at<? ORDER BY created_at`, start.UnixMilli(), end.UnixMilli())
+	query := `SELECT id, created_at, block_stats FROM memos WHERE deleted_at IS NULL`
+	var args []any
+	if !allTime {
+		query += ` AND created_at>=? AND created_at<?`
+		args = append(args, start.UnixMilli(), end.UnixMilli())
+	}
+	query += ` ORDER BY created_at`
+	rows, err := s.store.DB().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +150,7 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 	}
 
 	dayCounts := map[string]int{}
+	monthCounts := map[string]int{}
 	activeDays := map[string]bool{}
 	wordTotal := 0
 	composition := map[string]int{}
@@ -144,6 +162,7 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 	for _, m := range memos {
 		date := m.createdAt.Format("2006-01-02")
 		dayCounts[date]++
+		monthCounts[m.createdAt.Format("2006-01")]++
 		activeDays[date] = true
 		hours[m.createdAt.Hour()]++
 
@@ -171,10 +190,27 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 		composition["attachment"] += bs.Attachment
 	}
 
-	// Daily points for the month.
-	for day := start; day.Before(end); day = day.AddDate(0, 0, 1) {
-		date := day.Format("2006-01-02")
-		d.Daily = append(d.Daily, Day{Date: date, Count: dayCounts[date]})
+	// Daily points for the selected month.
+	if !allTime {
+		for day := start; day.Before(end); day = day.AddDate(0, 0, 1) {
+			date := day.Format("2006-01-02")
+			d.Daily = append(d.Daily, Day{Date: date, Count: dayCounts[date]})
+		}
+	}
+
+	// Monthly points for AllTime, covering every month from the first memo.
+	if allTime && len(memos) > 0 {
+		cursor := time.Date(memos[0].createdAt.Year(), memos[0].createdAt.Month(), 1, 0, 0, 0, 0, time.Local)
+		last := memos[len(memos)-1].createdAt
+		if nowLocal := now.Local(); nowLocal.After(last) {
+			last = nowLocal
+		}
+		limit := time.Date(last.Year(), last.Month(), 1, 0, 0, 0, 0, time.Local).AddDate(0, 1, 0)
+		for cursor.Before(limit) {
+			key := cursor.Format("2006-01")
+			d.Months = append(d.Months, Day{Date: key, Count: monthCounts[key]})
+			cursor = cursor.AddDate(0, 1, 0)
+		}
 	}
 
 	// Year heatmap: trailing 365 local days ending today.
@@ -202,11 +238,17 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 		d.Hours = append(d.Hours, Hour{Hour: h, Count: hours[h]})
 	}
 
-	// Month tags and attachment counts.
-	rows, err = s.store.DB().QueryContext(ctx, `SELECT t.id, t.name, t.normalized_name, COUNT(mt.memo_id)
+	// Tags and attachment counts in scope.
+	tagQuery := `SELECT t.id, t.name, t.normalized_name, COUNT(mt.memo_id)
 		FROM tags t JOIN memo_tags mt ON mt.tag_id=t.id JOIN memos m ON m.id=mt.memo_id
-		WHERE m.deleted_at IS NULL AND m.created_at>=? AND m.created_at<?
-		GROUP BY t.id ORDER BY COUNT(mt.memo_id) DESC, t.name COLLATE NOCASE`, start.UnixMilli(), end.UnixMilli())
+		WHERE m.deleted_at IS NULL`
+	var tagArgs []any
+	if !allTime {
+		tagQuery += ` AND m.created_at>=? AND m.created_at<?`
+		tagArgs = append(tagArgs, start.UnixMilli(), end.UnixMilli())
+	}
+	tagQuery += ` GROUP BY t.id ORDER BY COUNT(mt.memo_id) DESC, t.name COLLATE NOCASE`
+	rows, err = s.store.DB().QueryContext(ctx, tagQuery, tagArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -225,10 +267,16 @@ func (s *Service) Dashboard(ctx context.Context, month string, now time.Time) (*
 	}
 	d.Totals.Tags = len(tagSet)
 
-	rows, err = s.store.DB().QueryContext(ctx, `SELECT a.kind, COUNT(*), COALESCE(SUM(a.bytes),0)
+	attachQuery := `SELECT a.kind, COUNT(*), COALESCE(SUM(a.bytes),0)
 		FROM attachments a JOIN memos m ON m.id=a.memo_id
-		WHERE m.deleted_at IS NULL AND m.created_at>=? AND m.created_at<?
-		GROUP BY a.kind`, start.UnixMilli(), end.UnixMilli())
+		WHERE m.deleted_at IS NULL`
+	var attachArgs []any
+	if !allTime {
+		attachQuery += ` AND m.created_at>=? AND m.created_at<?`
+		attachArgs = append(attachArgs, start.UnixMilli(), end.UnixMilli())
+	}
+	attachQuery += ` GROUP BY a.kind`
+	rows, err = s.store.DB().QueryContext(ctx, attachQuery, attachArgs...)
 	if err != nil {
 		return nil, err
 	}

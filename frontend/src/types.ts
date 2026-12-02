@@ -291,6 +291,7 @@ export interface Dashboard {
     active_days: number;
   };
   daily: DayCount[];
+  months: DayCount[];
   year: DayCount[];
   composition: Composition[];
   word_buckets: Bucket[];
