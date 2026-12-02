@@ -8,6 +8,7 @@ import { MarkdownEditor } from "./components/MarkdownEditor";
 import { fileToBase64 } from "./lib/files";
 import { appendAttachment, attachmentLine, removeAttachmentLine } from "./lib/bodyProjection";
 import { installGlobalErrorHandlers, reportError, setErrorSink } from "./lib/errorLog";
+import { clearStickyDraft, loadStickyDraft, saveStickyDraft } from "./lib/localDrafts";
 import { ArchiveIcon, CloseIcon, PaperclipIcon, SendIcon } from "./components/Icons";
 import "./styles/91-sticky-workbench.css";
 
@@ -98,12 +99,18 @@ export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadInFlight = useRef(false);
-  const removedAttachmentIds = useRef(new Set<string>());
-  const [body, setBody] = useState("");
-  const [tags, setTags] = useState<string[]>([]);
+  const [initialDraft] = useState(loadStickyDraft);
+  const [body, setBody] = useState(initialDraft?.body ?? "");
+  const [removedAttachmentIds, setRemovedAttachmentIds] = useState<string[]>(
+    initialDraft?.removedAttachmentIds ?? [],
+  );
+  const [tags, setTags] = useState<string[]>(initialDraft?.tags ?? []);
   const [knownTags, setKnownTags] = useState<{ id: string; name: string; count: number }[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [draftId, setDraftId] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string | null>(initialDraft?.draftId ?? null);
+  const [restoredDraft, setRestoredDraft] = useState(
+    Boolean(initialDraft && (initialDraft.body.trim() || initialDraft.tags.length > 0 || initialDraft.draftId)),
+  );
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -128,6 +135,43 @@ export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
   useEffect(() => {
     void b.tags().then((rows) => setKnownTags(rows.map((t) => ({ id: t.id, name: t.name, count: t.count })))).catch(() => {});
   }, [b]);
+
+  // Keep quick capture recoverable even if the app exits before it is saved.
+  useEffect(() => {
+    if (!body.trim() && tags.length === 0 && !draftId) {
+      clearStickyDraft();
+      if (restoredDraft) setRestoredDraft(false);
+      return;
+    }
+    saveStickyDraft({
+      body,
+      tags,
+      draftId,
+      removedAttachmentIds,
+    });
+  }, [body, draftId, removedAttachmentIds, restoredDraft, tags]);
+
+  // A restored attachment draft already exists in the database; reload its
+  // attachments instead of trusting a stale list in localStorage.
+  useEffect(() => {
+    if (!draftId) return;
+    let alive = true;
+    void b
+      .get(draftId)
+      .then((memo) => {
+        if (alive) setAttachments(memo.attachments ?? []);
+      })
+      .catch(() => {
+        if (!alive) return;
+        // The draft memo was purged; keep the recovered text and let the next
+        // save create a fresh memo.
+        setDraftId(null);
+        setAttachments([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [b, draftId]);
 
   useEffect(() => {
     let alive = true;
@@ -183,7 +227,9 @@ export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
     setTags([]);
     setAttachments([]);
     setDraftId(null);
-    removedAttachmentIds.current.clear();
+    setRemovedAttachmentIds([]);
+    setRestoredDraft(false);
+    clearStickyDraft();
   };
 
   const save = async () => {
@@ -192,7 +238,7 @@ export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
     setSaving(true);
     setError("");
     try {
-      const persistedBody = bodyForSave(body, attachments, removedAttachmentIds.current);
+      const persistedBody = bodyForSave(body, attachments, new Set(removedAttachmentIds));
       if (draftId) await b.update(draftId, persistedBody, tags, false);
       else await b.create(persistedBody, tags);
       reset();
@@ -266,7 +312,9 @@ export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
     if (!draftId) return;
     try {
       await b.removeAttachment(attachmentId);
-      removedAttachmentIds.current.add(attachmentId);
+      setRemovedAttachmentIds((current) =>
+        current.includes(attachmentId) ? current : [...current, attachmentId],
+      );
       setAttachments((current) => current.filter((attachment) => attachment.id !== attachmentId));
     } catch (e) {
       reportError(e, { action: "remove_attachment", draft_id: draftId, attachment_id: attachmentId }, "sticky");
@@ -274,7 +322,11 @@ export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
     }
   };
 
-  const draftHint = draftId ? `草稿已存在本地，继续输入后 ${saveKey} 更新` : `${saveKey} 保存 · ${newlineKey} 换行 · Esc 隐藏`;
+  const draftHint = draftId
+    ? `草稿已存在本地，继续输入后 ${saveKey} 更新`
+    : restoredDraft
+      ? `已恢复上次草稿，${saveKey} 保存`
+      : `${saveKey} 保存 · ${newlineKey} 换行 · Esc 隐藏`;
 
   return (
     <div ref={rootRef} className="sticky-root" role="region" aria-label="快速记录窗口" aria-busy={uploading}>
@@ -370,6 +422,8 @@ export default function StickyApp({ backend }: { backend?: StickyAppBackend }) {
         <span className="sticky-draft-hint" title={draftHint}>
           {draftId ? (
             `本地草稿 · ${saveKey} 更新`
+          ) : restoredDraft ? (
+            `已恢复上次草稿 · ${saveKey} 保存`
           ) : (
             <>
               <span>{saveKey} 保存</span>

@@ -4,11 +4,33 @@ import type { MemoSheetBackend } from "../backend";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { formatDate, formatTime } from "../lib/format";
 import { fileToBase64 } from "../lib/files";
+import { clearMemoDraft, loadMemoDraft, sameTags, saveMemoDraft } from "../lib/localDrafts";
 import { CloseIcon, LockIcon, PinIcon, TrashIcon } from "./Icons";
 import { StatusBadge } from "./common";
 
 export interface MemoSheetHandle {
   save: () => Promise<boolean>;
+  discardDraft: () => void;
+}
+
+function restoredDraftFor(memo: Memo): { body: string; tags: string[]; savedAt: number | null } {
+  const originalBody = memo.body ?? "";
+  const originalTags = (memo.tags ?? []).map((tag) => tag.name);
+  const draft = loadMemoDraft(memo.id);
+  if (draft && (draft.body !== originalBody || !sameTags(draft.tags, originalTags))) {
+    return { body: draft.body, tags: draft.tags, savedAt: draft.savedAt };
+  }
+  if (draft) clearMemoDraft(memo.id);
+  return { body: originalBody, tags: originalTags, savedAt: null };
+}
+
+function DraftRecoveryNotice({ savedAt, onDiscard }: { savedAt: number; onDiscard: () => void }) {
+  return (
+    <div className="draft-recovery" role="status">
+      <span>已恢复上次未保存的草稿 · {formatDate(new Date(savedAt).toISOString())}</span>
+      <button type="button" onClick={onDiscard}>放弃草稿</button>
+    </div>
+  );
 }
 
 export const MemoSheet = forwardRef<MemoSheetHandle, {
@@ -30,8 +52,9 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
   submitOnEnter = true,
   inline = false,
 }, ref) {
-  const [body, setBody] = useState(memo.body ?? "");
-  const [tags, setTags] = useState<string[]>((memo.tags ?? []).map((tag) => tag.name));
+  const [initialDraft] = useState(() => restoredDraftFor(memo));
+  const [body, setBody] = useState(initialDraft.body);
+  const [tags, setTags] = useState<string[]>(initialDraft.tags);
   const [attachments, setAttachments] = useState<Attachment[]>(memo.attachments ?? []);
   const [keepLocal, setKeepLocal] = useState(memo.keep_local);
   const [pinned, setPinned] = useState(memo.pinned);
@@ -42,20 +65,30 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
   const [error, setError] = useState("");
   const [evicted, setEvicted] = useState(memo.local_state === "evicted");
   const [hydrating, setHydrating] = useState(false);
+  const [draftRestoredAt, setDraftRestoredAt] = useState<number | null>(initialDraft.savedAt);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
   const savingRef = useRef(false);
+  const loadedMemoId = useRef(memo.id);
+  const draftBaseRevision = useRef(memo.revision);
 
   const originalBody = memo.body ?? "";
   const originalTags = (memo.tags ?? []).map((tag) => tag.name);
-  const dirty = body !== originalBody || tags.slice().sort().join("\u0000") !== originalTags.slice().sort().join("\u0000");
+  const dirty = body !== originalBody || !sameTags(tags, originalTags);
 
   useEffect(() => {
-    setBody(memo.body ?? "");
-    setTags((memo.tags ?? []).map((tag) => tag.name));
+    if (loadedMemoId.current === memo.id) return;
+    loadedMemoId.current = memo.id;
+    draftBaseRevision.current = memo.revision;
+    const restored = restoredDraftFor(memo);
+    setBody(restored.body);
+    setTags(restored.tags);
     setAttachments(memo.attachments ?? []);
     setKeepLocal(memo.keep_local);
     setPinned(memo.pinned);
     setDeleted(memo.deleted);
     setEvicted(memo.local_state === "evicted");
+    setDraftRestoredAt(restored.savedAt);
+    setDraftSaveFailed(false);
     setError("");
     onDirtyChange?.(false);
     // A different Memo is a new editing session. Revision updates must not
@@ -76,6 +109,38 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
+  // Persist every body/tag change synchronously. localStorage is the crash
+  // boundary: waiting for a debounce or a backend round-trip can lose the last
+  // keystrokes when the process exits unexpectedly.
+  useEffect(() => {
+    if (!dirty || deleted || evicted) return;
+    const saved = saveMemoDraft(memo.id, {
+      body,
+      tags,
+      baseRevision: draftBaseRevision.current,
+    });
+    setDraftSaveFailed(!saved);
+  }, [body, deleted, dirty, evicted, memo.id, tags]);
+
+  // Reverting to the stored content leaves nothing to recover.
+  useEffect(() => {
+    if (draftRestoredAt === null || dirty) return;
+    clearMemoDraft(memo.id);
+    setDraftRestoredAt(null);
+    setDraftSaveFailed(false);
+  }, [dirty, draftRestoredAt, memo.id]);
+
+  const discardDraft = useCallback(() => {
+    clearMemoDraft(memo.id);
+    setDraftRestoredAt(null);
+    setDraftSaveFailed(false);
+    // "Discard changes" must also leave the editor on the saved content. If the
+    // editor stays open (for example when switching views), keeping the hidden
+    // unsaved body would make the next keystroke start a fresh crash draft.
+    setBody(memo.body ?? "");
+    setTags((memo.tags ?? []).map((tag) => tag.name));
+  }, [memo.body, memo.id, memo.tags]);
+
   const requestClose = useCallback(() => onClose(), [onClose]);
 
   const refreshAttachmentState = async () => {
@@ -94,10 +159,13 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
     try {
       await backend.hydrate(memo.id);
       const fresh = await backend.get(memo.id);
+      clearMemoDraft(memo.id);
       setBody(fresh.body ?? "");
       setTags((fresh.tags ?? []).map((tag) => tag.name));
       setAttachments(fresh.attachments ?? []);
       setEvicted(false);
+      setDraftRestoredAt(null);
+      setDraftSaveFailed(false);
       onChanged(fresh);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -113,6 +181,10 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
     setError("");
     try {
       const updated = await backend.update(memo.id, body, tags, keepLocal);
+      clearMemoDraft(memo.id);
+      setDraftRestoredAt(null);
+      setDraftSaveFailed(false);
+      draftBaseRevision.current = updated.revision;
       onChanged(updated);
       return true;
     } catch (cause) {
@@ -126,7 +198,7 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
     }
   };
 
-  useImperativeHandle(ref, () => ({ save: persist }), [persist]);
+  useImperativeHandle(ref, () => ({ save: persist, discardDraft }), [discardDraft, persist]);
 
   const save = async () => {
     if (await persist()) onClose({ saved: true });
@@ -135,6 +207,7 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
   const remove = async () => {
     try {
       await backend.remove(memo.id);
+      discardDraft();
       onChanged(null);
       onClose({ saved: true });
     } catch (cause) {
@@ -148,6 +221,7 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
     setError("");
     try {
       await backend.purgeMemo(memo.id);
+      discardDraft();
       onChanged(null);
       onClose({ saved: true });
     } catch (cause) {
@@ -162,6 +236,7 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
   const restore = async () => {
     try {
       const restored = await backend.restore(memo.id);
+      discardDraft();
       setDeleted(false);
       onChanged(restored);
       onClose({ saved: true });
@@ -308,6 +383,9 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
           </div>
         ) : (
           <>
+            {draftRestoredAt !== null && (
+              <DraftRecoveryNotice savedAt={draftRestoredAt} onDiscard={discardDraft} />
+            )}
             <div className="reader-body">{editor}</div>
             {uploading && <div className="upload-status" role="status"><span className="spinner" />正在上传附件…</div>}
             {error && <div className="inline-error sheet-error">{error}</div>}
@@ -316,7 +394,9 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
                 {deleted
                   ? `删除于 ${formatDate(memo.deleted_at ?? memo.updated_at)}`
                   : dirty
-                    ? "有未保存的更改"
+                    ? draftSaveFailed
+                      ? "有未保存的更改 · 草稿无法保存到本机"
+                      : "有未保存的更改 · 草稿已实时保存在本机"
                     : `最后编辑 ${formatTime(memo.updated_at)} · 已保存到本地`}
               </span>
               <div className="reader-foot-actions">
@@ -365,6 +445,9 @@ export const MemoSheet = forwardRef<MemoSheetHandle, {
           </div>
         ) : (
           <>
+            {draftRestoredAt !== null && (
+              <DraftRecoveryNotice savedAt={draftRestoredAt} onDiscard={discardDraft} />
+            )}
             <div className="sheet-editor">{editor}</div>
             {uploading && <div className="upload-status" role="status"><span className="spinner" />正在上传附件…</div>}
             {error && <div className="inline-error sheet-error">{error}</div>}

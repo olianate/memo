@@ -1714,6 +1714,49 @@ button:disabled {
   font-size: 11px;
 }
 
+.draft-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 6px;
+  padding: 8px 10px;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 7%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--amber) 32%, var(--border));
+  border-radius: 8px;
+  font-family: var(--sans);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.draft-recovery span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.draft-recovery button {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.draft-recovery button:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+.sheet .draft-recovery {
+  margin-top: 14px;
+}
+
 .reader-body {
   flex: 1 0 auto;
   min-height: 220px;

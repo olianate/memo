@@ -185,6 +185,11 @@ export default function App({ backend }: { backend?: Backend }) {
     if (saved) completePendingEditorAction(true);
   };
 
+  const discardPendingEditorAction = useCallback(() => {
+    memoSheetRef.current?.discardDraft();
+    completePendingEditorAction(false);
+  }, [completePendingEditorAction]);
+
   const handleEditorDirtyChange = useCallback((dirty: boolean) => {
     editorDirtyRef.current = dirty;
   }, []);
@@ -348,7 +353,7 @@ export default function App({ backend }: { backend?: Backend }) {
       {pendingEditorAction && (
         <UnsavedChangesDialog
           onContinue={() => setPendingEditorAction(null)}
-          onDiscard={() => completePendingEditorAction(false)}
+          onDiscard={discardPendingEditorAction}
           onSaveAndClose={savePendingEditorAction}
         />
       )}
